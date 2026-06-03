@@ -2,7 +2,7 @@
 
 Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本体の 2 crate 構成。
 
-**進捗・やるべきこと・懸念は [STATUS.md](STATUS.md) に集約**（セッション再開時はまず STATUS.md を読む）。
+**進捗・やるべきこと・懸念は [ToDo.md](ToDo.md) に集約**（セッション再開時はまず ToDo.md を読む）。
 この CLAUDE.md は変わりにくい概要・コマンド・設計ルールを置く。
 
 ## 構成
