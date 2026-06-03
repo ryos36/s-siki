@@ -2,31 +2,8 @@
 
 最終更新: 2026-06-03
 
-セッションをまたいで再開できるよう、現状と todo を記録する生きたドキュメント。
-
-## これは何
-
-Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本体の 2 crate 構成。
-
-## アーキテクチャ
-
-```
-s-siki/
-├── chiba-s-siki/   S式ライブラリ (lib crate, import 名 chiba_s_siki)
-│   └── src/
-│       ├── ast.rs      Sexp 型（Nil/Symbol/Keyword/Int/Float/Str/List/Dotted）
-│       ├── reader.rs   文字列 → Sexp（chumsky パーサ）
-│       ├── printer.rs  Sexp → 文字列（CL 風）
-│       └── lib.rs      公開 API read/print ＋ エラーの S式化
-├── chiba-lisp/     lisp 本体 (bin, 実行ファイル名 cbcl)。chiba-s-siki に path 依存。今は REPL
-│   └── src/main.rs
-├── lexpr-viewer/   ライブラリ選定の比較プロトタイプ（参考保存）
-├── winnow-viewer/  同上
-└── _DELETE/        不要物（git 管理外）
-```
-
-- 採用ライブラリ: **chumsky 0.13**。決め手は「エラーの expected 集合を自動収集」できる点で、構造化 S式エラーに向くため。lexpr は `#` リーダーがハードコードで Scheme 拒否ができず脱落。winnow は軽いが expected が手動注釈のみ。
-- crate のつなぎ: 未公開ローカルなので path 依存（`chiba-s-siki = { path = "../chiba-s-siki" }`）。
+セッションをまたいで再開できるよう、進捗・todo・懸念を記録する生きたドキュメント。
+概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
 
 ## 達成済み
 
