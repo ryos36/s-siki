@@ -14,14 +14,14 @@
 - **エラーも S式**: `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`。複数はタグなしで `((:error ...) (:error ...) ...)`。
 - **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。
 - **テスト**: chiba-s-siki に `cargo test` で 23 件（OK 系・NG 系=Scheme 拒否・往復・エラー構造）。
+- **配布**: chiba-s-siki を crates.io に公開済み（v0.1.0）。https://crates.io/crates/chiba-s-siki
 
 ## やるべきこと（優先順位・要相談）
 
 1. **eval（評価器）**。`(+ 1 2)` を `3` に評価する、特殊形式（quote / if / define / lambda / let …）、環境、組み込み関数。`Sexp` に関数・組み込みのバリアント追加が要る。これを入れて初めて「lisp」になる。最優先。
 2. **エラーの可読性**: `:expected` の二重クォート除去、`:line :col` 化、分かりやすい文言。
 3. **ツール**: ファイル実行（`.lisp` を読む）、REPL 改善（履歴・複数行入力）。
-4. **配布**: 公開すれば path 依存から version 依存に切替可能。今は不要。
-5. **chiba-lisp のlib化**: 今は bin 専用（`src/main.rs` のみ）。eval・環境などを `src/lib.rs` に公開APIとして出せば、他プロジェクトから lisp インタプリタとして組み込める。いずれ、今は不要。
+4. **chiba-lisp のlib化**: 今は bin 専用（`src/main.rs` のみ）。eval・環境などを `src/lib.rs` に公開APIとして出せば、他プロジェクトから lisp インタプリタとして組み込める。いずれ、今は不要。
 
 ## 懸念・注意
 
