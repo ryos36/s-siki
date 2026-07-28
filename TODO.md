@@ -11,7 +11,7 @@
 - **数値基数**: `0x`/`0b`/`0o`（C 風）と `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。値は `Int` 格納・出力は 10 進。
 - **Scheme 固有構文の拒否**: `#t` `#f` `#nil` `#(` `#\` はパースエラーになる。
 - **printer**: Common Lisp 風出力。read の後に print し、その結果を再び read する往復一致を確認。
-- **エラーも S式**: `(error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`。複数は `(errors ...)`。
+- **エラーも S式**: `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`。複数はタグなしで `((:error ...) (:error ...) ...)`。
 - **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。
 - **テスト**: chiba-s-siki に `cargo test` で 23 件（OK 系・NG 系=Scheme 拒否・往復・エラー構造）。
 
@@ -26,7 +26,7 @@
 
 - `:expected` が `"'x'"` と二重クォートで出る（chumsky の `RichPattern` 表示のまま）。意味は正しいが読みにくい。
 - chumsky のエラー文言が素っ気ない／英語。
-- `(errors ...)`（複数エラーまとめ）の経路は未テスト。
+- 複数エラー（タグなしリスト）の経路は未テスト。
 - eval 未実装。まだ「lisp」ではなく reader/printer ＋ REPL の段階。
 - workspace 化していない（独立 crate ＋ path 依存）。crate が増えたら検討。
 - `target/` と `_DELETE/` は `.gitignore` 済み。画像類は保全のため commit に含む。

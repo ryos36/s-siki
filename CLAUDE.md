@@ -29,7 +29,7 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 - Common Lisp 風: `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。
 - 数値基数: `0x`/`0b`/`0o`（C 風）と `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。値は `Int` 格納・**出力は 10 進**。
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` `#(` `#\` はパースエラー（reader が対応する `#` だけ明示的に許可している）。
-- **エラーも S式**: `read` の Err は `(error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`、複数は `(errors ...)`。
+- **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
 - crate 間は path 依存（未公開のため）。公開すれば version 依存に切替可能。
 
 ## 注意点

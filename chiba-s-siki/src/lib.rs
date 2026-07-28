@@ -15,9 +15,10 @@ use chumsky::error::Rich;
 ///
 /// 成功すれば `Ok(Sexp)`、失敗すれば**エラーも S式**で返す:
 /// ```text
-/// (error :span (開始 終了) :found "文字" :expected ("候補" ...))
+/// (:error :span (開始 終了) :found "文字" :expected ("候補" ...))
 /// ```
-/// `:found` は入力末尾（EOF）のとき `nil`。複数エラーは `(errors (error ...) ...)`。
+/// `:found` は入力末尾（EOF）のとき `nil`。複数エラーはタグなしでそのまま並べたリスト
+/// `((:error ...) (:error ...) ...)` になる。
 /// chumsky は公開シグネチャに出さない。
 pub fn read(src: &str) -> Result<Sexp, Sexp> {
     reader::parser()
@@ -26,15 +27,14 @@ pub fn read(src: &str) -> Result<Sexp, Sexp> {
         .map_err(|errs| errors_to_sexp(&errs))
 }
 
-/// パースエラー列を S式にまとめる。1 件なら `(error ...)`、複数なら `(errors ...)`。
+/// パースエラー列を S式にまとめる。1 件なら `(:error ...)`、複数ならタグなしで
+/// `((:error ...) (:error ...) ...)`。
 fn errors_to_sexp(errs: &[Rich<'_, char>]) -> Sexp {
     let mut forms: Vec<Sexp> = errs.iter().map(error_to_sexp).collect();
     if forms.len() == 1 {
         forms.pop().unwrap()
     } else {
-        let mut v = vec![Sexp::Symbol("errors".to_string())];
-        v.append(&mut forms);
-        Sexp::List(v)
+        Sexp::List(forms)
     }
 }
 
@@ -47,7 +47,7 @@ fn error_to_sexp(e: &Rich<'_, char>) -> Sexp {
     };
     let expected: Vec<Sexp> = e.expected().map(|p| Sexp::Str(p.to_string())).collect();
     Sexp::List(vec![
-        Sexp::Symbol("error".to_string()),
+        Sexp::Keyword("error".to_string()),
         Sexp::Keyword("span".to_string()),
         Sexp::List(vec![Sexp::Int(span.start as i64), Sexp::Int(span.end as i64)]),
         Sexp::Keyword("found".to_string()),
@@ -114,11 +114,11 @@ mod tests {
 
     #[test]
     fn error_is_structured_sexp() {
-        // #t は (error :span (1 2) :found "t" :expected (...非空...))
+        // #t は (:error :span (1 2) :found "t" :expected (...非空...))
         let err = read("#t").unwrap_err();
         match &err {
             Sexp::List(items) => {
-                assert_eq!(items[0], Sexp::Symbol("error".to_string()));
+                assert_eq!(items[0], Sexp::Keyword("error".to_string()));
                 assert_eq!(items[1], Sexp::Keyword("span".to_string()));
                 assert_eq!(items[2], Sexp::List(vec![Sexp::Int(1), Sexp::Int(2)]));
                 assert_eq!(items[3], Sexp::Keyword("found".to_string()));
@@ -147,6 +147,6 @@ mod tests {
     fn error_is_printable_as_sexp() {
         // エラーも S式なので printer で整形できる。
         let err = read("#t").unwrap_err();
-        assert!(print(&err).starts_with("(error :span "));
+        assert!(print(&err).starts_with("(:error :span "));
     }
 }
