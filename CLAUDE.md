@@ -2,7 +2,7 @@
 
 Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本体の 2 crate 構成。
 
-**進捗・やるべきこと・懸念は [ToDo.md](ToDo.md) に集約**（セッション再開時はまず ToDo.md を読む）。
+**進捗・やるべきこと・懸念は [TODO.md](TODO.md) に集約**（セッション再開時はまず TODO.md を読む）。
 この CLAUDE.md は変わりにくい概要・コマンド・設計ルールを置く。
 
 ## 構成
@@ -27,7 +27,7 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 
 - パーサは **chumsky 0.13**（決め手は失敗位置の expected 集合を自動収集できること）。
 - CL 風: `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。
-- 数値基数: `0x`/`0b`（C 風）と `#x`（CL 風）。値は `Int` 格納・**出力は 10 進**。C 風 `0o` と CL 風 `#b`/`#o`/`#nr` は未実装（ToDo.md 参照）。
+- 数値基数: `0x`/`0b`（C 風）と `#x`（CL 風）。値は `Int` 格納・**出力は 10 進**。C 風 `0o` と CL 風 `#b`/`#o`/`#nr` は未実装（TODO.md 参照）。
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` `#b` `#o` `#(` `#\` はパースエラー（reader が対応する `#` だけ明示的に許可している）。
 - **エラーも S式**: `read` の Err は `(error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`、複数は `(errors ...)`。
 - crate 間は path 依存（未公開のため）。公開すれば version 依存に切替可能。
