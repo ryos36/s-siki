@@ -2,6 +2,8 @@
 name = "chiba-s-siki"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+description = "S式を読むCommon Lisp風のパーサライブラリ"
 
 [dependencies]
 chumsky = "0.13.0"
