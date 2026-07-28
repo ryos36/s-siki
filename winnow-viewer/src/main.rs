@@ -1,4 +1,4 @@
-//! winnow で書いた CL 風 S式 viewer。
+//! winnow で書いた Common Lisp 風 S式 viewer。
 //!
 //! 方針は chumsky 版と同じ:
 //! - Common Lisp 風。`:keyword` に対応。
@@ -21,7 +21,7 @@ use winnow::{
 /// 抽象構文木。
 #[derive(Clone, Debug)]
 enum Sexp {
-    /// `nil` と `()` の両方。CL では同一物で、偽でもある。
+    /// `nil` と `()` の両方。Common Lisp では同一物で、偽でもある。
     Nil,
     Symbol(String),
     /// `:foo` の `foo` 部分。

@@ -7,7 +7,7 @@ use lexpr::parse::{KeywordSyntax, NilSymbol, Options, TSymbol};
 use lexpr::print;
 use lexpr::{Cons, Value};
 
-/// CL 風にパースするためのオプション。
+/// Common Lisp 風にパースするためのオプション。
 /// - `:foo` 形式のキーワード
 /// - `nil` を空リスト、`t` を真として扱う（Scheme の `#t`/`#f` ではなく）
 fn cl_parse_options() -> Options {
@@ -17,7 +17,7 @@ fn cl_parse_options() -> Options {
         .with_t_symbol(TSymbol::True)
 }
 
-/// CL 風に出力するためのオプション。
+/// Common Lisp 風に出力するためのオプション。
 /// - キーワードは `:foo`（Scheme の `#:foo` ではなく）
 /// - 真偽は `t` / `nil`（Scheme の `#t`/`#f` ではなく）
 fn cl_print_options() -> print::Options {
@@ -49,11 +49,11 @@ fn split_list(cons: &Cons) -> (Vec<&Value>, &Value) {
 /// コンテナ（Cons / Vector）は子を持つので、ここでは見出しだけ返す。
 fn label(value: &Value) -> String {
     match value {
-        // 厳密 CL では nil ≡ () ≡ 偽。`EmptyList` 指定で nil と () は
+        // 厳密 Common Lisp では nil ≡ () ≡ 偽。`EmptyList` 指定で nil と () は
         // どちらもこの Value::Null に統一される。Value::Nil は使われない。
         Value::Nil => "nil".to_string(),
         Value::Null => "nil  ; ≡ () ≡ 偽".to_string(),
-        // 真は t、偽は nil として表示（CL に偽の専用トークンは無い）。
+        // 真は t、偽は nil として表示（Common Lisp に偽の専用トークンは無い）。
         Value::Bool(b) => {
             if *b {
                 "t".to_string()
@@ -108,7 +108,7 @@ fn view(value: &Value, indent: usize) {
 }
 
 fn main() {
-    // CL 風の設定ファイルを模した S式サンプル。
+    // Common Lisp 風の設定ファイルを模した S式サンプル。
     let src = r#"
         (config
           :name "viewer"
@@ -140,7 +140,7 @@ fn main() {
     println!("\n=== 再シリアライズ（Display: Scheme 風がデフォルト） ===");
     println!("{value}");
 
-    println!("\n=== 再シリアライズ（CL 風オプション指定） ===");
+    println!("\n=== 再シリアライズ（Common Lisp 風オプション指定） ===");
     let cl = lexpr::print::to_string_custom(&value, cl_print_options())
         .expect("print failed");
     println!("{cl}");
