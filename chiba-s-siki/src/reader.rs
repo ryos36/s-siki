@@ -4,9 +4,9 @@
 //! - Common Lisp 風。`:keyword` に対応。
 //! - Scheme 固有の `#`（`#t` `#f` `#nil` 等）は **受け付けない**（Common Lisp に存在しないため）。
 //!   `#` 全体を禁じるのではなく、許す `#` を明示的に列挙する方針。
-//! - Common Lisp の基数記法 `#x`（16進）は受理する。`#b` `#o` `#nr` 等は今後追加予定。
+//! - Common Lisp の基数記法 `#x`（16進）`#b`（2進）`#o`（8進）`#nr`（n 進、例 `#16rFF`）に対応する。
 //! - `nil` ≡ `()` ≡ 偽（厳密 Common Lisp セマンティクス）。どちらも [`Sexp::Nil`] に統一する。
-//! - 数値は 10 進に加え `0x`/`0b`（C 風）と `#x`（Common Lisp 風）に対応。いずれも [`Sexp::Int`] に格納する。
+//! - 数値は 10 進に加え `0x`/`0b`/`0o`（C 風）と `#x`/`#b`/`#o`/`#nr`（Common Lisp 風）に対応。いずれも [`Sexp::Int`] に格納する。
 
 use chumsky::prelude::*;
 
@@ -28,7 +28,7 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
     .ignored();
 
     recursive(|value| {
-        // --- 基数リテラル: 0x（16進）/ 0b（2進） ---
+        // --- 基数リテラル: 0x（16進）/ 0b（2進）/ 0o（8進） ---
         // 10 進より先に試す。先頭の `-` 符号も許す（例: -0xFF）。
         // 値はいずれも Sexp::Int に格納する（出力時は 10 進になる）。
         let hex = just('-')
@@ -47,9 +47,17 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
                 let v = i64::from_str_radix(digits, 2).unwrap();
                 Sexp::Int(if sign.is_some() { -v } else { v })
             });
+        let oct = just('-')
+            .or_not()
+            .then_ignore(just("0o"))
+            .then(text::digits(8).at_least(1).to_slice())
+            .map(|(sign, digits): (Option<char>, &str)| {
+                let v = i64::from_str_radix(digits, 8).unwrap();
+                Sexp::Int(if sign.is_some() { -v } else { v })
+            });
 
-        // Common Lisp の #x（16進）。#X も可。符号は接頭辞の後（例: #x-FF）。
-        // Common Lisp 流の `#` 基数記法。今は #x のみ。#b #o #nr は今後追加予定。
+        // Common Lisp の `#` 基数記法: #x（16進）/ #b（2進）/ #o（8進）。
+        // #X #B #O も可。符号は接頭辞の後（例: #x-FF）。
         let cl_hex = just('#')
             .ignore_then(one_of("xX"))
             .ignore_then(one_of("+-").or_not())
@@ -58,6 +66,48 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
                 let v = i64::from_str_radix(digits, 16).unwrap();
                 Sexp::Int(if sign == Some('-') { -v } else { v })
             });
+        let cl_bin = just('#')
+            .ignore_then(one_of("bB"))
+            .ignore_then(one_of("+-").or_not())
+            .then(text::digits(2).at_least(1).to_slice())
+            .map(|(sign, digits): (Option<char>, &str)| {
+                let v = i64::from_str_radix(digits, 2).unwrap();
+                Sexp::Int(if sign == Some('-') { -v } else { v })
+            });
+        let cl_oct = just('#')
+            .ignore_then(one_of("oO"))
+            .ignore_then(one_of("+-").or_not())
+            .then(text::digits(8).at_least(1).to_slice())
+            .map(|(sign, digits): (Option<char>, &str)| {
+                let v = i64::from_str_radix(digits, 8).unwrap();
+                Sexp::Int(if sign == Some('-') { -v } else { v })
+            });
+
+        // Common Lisp の #nr（n 進）。n は 10 進で 2〜36 の基数、r/R の後に符号・桁が続く
+        // （例: #16rFF、#2r1010、#3r-21）。
+        let cl_radix_n = just('#')
+            .ignore_then(text::digits(10).at_least(1).to_slice())
+            .then_ignore(one_of("rR"))
+            .then(one_of("+-").or_not())
+            .then(
+                any()
+                    .filter(|c: &char| c.is_alphanumeric())
+                    .repeated()
+                    .at_least(1)
+                    .to_slice(),
+            )
+            .try_map(
+                |((radix_str, sign), digits): ((&str, Option<char>), &str), span| {
+                    let radix: u32 = radix_str.parse().unwrap();
+                    if !(2..=36).contains(&radix) {
+                        return Err(Rich::custom(span, format!("#nr の基数は 2〜36: {radix}")));
+                    }
+                    let v = i64::from_str_radix(digits, radix).map_err(|_| {
+                        Rich::custom(span, format!("#{radix}r の桁として不正: {digits:?}"))
+                    })?;
+                    Ok(Sexp::Int(if sign == Some('-') { -v } else { v }))
+                },
+            );
 
         // --- 数値: 整数 / 浮動小数（10 進） ---
         let frac = just('.').then(text::digits(10).to_slice());
@@ -119,8 +169,10 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
             });
 
         // 数値を先に試す（数字始まりは数値として読む）。
-        // 基数リテラル(0x/0b/#x)は 10 進 number より前に置く。
-        let atom = choice((hex, bin, cl_hex, number, string, keyword, symbol));
+        // 基数リテラル(0x/0b/0o/#x/#b/#o/#nr)は 10 進 number より前に置く。
+        let atom = choice((
+            cl_radix_n, hex, bin, oct, cl_hex, cl_bin, cl_oct, number, string, keyword, symbol,
+        ));
 
         // --- リスト（dotted pair 対応、`()` は nil） ---
         let items = value.clone().repeated().collect::<Vec<_>>();
@@ -190,7 +242,9 @@ mod tests {
     fn radix_c_style() {
         assert_eq!(parse("0xFF"), Sexp::Int(255));
         assert_eq!(parse("0b1010"), Sexp::Int(10));
+        assert_eq!(parse("0o17"), Sexp::Int(15));
         assert_eq!(parse("-0x10"), Sexp::Int(-16));
+        assert_eq!(parse("-0o17"), Sexp::Int(-15));
     }
 
     #[test]
@@ -198,6 +252,23 @@ mod tests {
         assert_eq!(parse("#xFF"), Sexp::Int(255));
         assert_eq!(parse("#X1f"), Sexp::Int(31));
         assert_eq!(parse("#x-10"), Sexp::Int(-16));
+        assert_eq!(parse("#b1010"), Sexp::Int(10));
+        assert_eq!(parse("#B1010"), Sexp::Int(10));
+        assert_eq!(parse("#b-101"), Sexp::Int(-5));
+        assert_eq!(parse("#o17"), Sexp::Int(15));
+        assert_eq!(parse("#O17"), Sexp::Int(15));
+        assert_eq!(parse("#o-17"), Sexp::Int(-15));
+    }
+
+    #[test]
+    fn radix_n_style() {
+        assert_eq!(parse("#16rFF"), Sexp::Int(255));
+        assert_eq!(parse("#2r1010"), Sexp::Int(10));
+        assert_eq!(parse("#3r-21"), Sexp::Int(-7));
+        assert_eq!(parse("#36rZ"), Sexp::Int(35));
+        assert!(is_err("#1r0")); // 基数は 2〜36
+        assert!(is_err("#37r0")); // 基数は 2〜36
+        assert!(is_err("#2r2")); // 2進に不正な桁
     }
 
     #[test]
@@ -240,10 +311,8 @@ mod tests {
     }
 
     #[test]
-    fn rejects_scheme_radix_and_reader_macros() {
-        // #b #o（Common Lisp では使うが本実装は未対応）、ベクタ、文字は今は拒否。
-        assert!(is_err("#b1010"));
-        assert!(is_err("#o17"));
+    fn rejects_scheme_reader_macros() {
+        // ベクタ、文字は Scheme 固有で本実装は未対応につき拒否。
         assert!(is_err("#(1 2 3)"));
         assert!(is_err("#\\a"));
     }
