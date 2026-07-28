@@ -1,4 +1,4 @@
-//! chiba-s-siki: CL 風 S式のライブラリ。
+//! chiba-s-siki: Common Lisp 風 S式のライブラリ。
 //!
 //! 外部 crate からは `use chiba_s_siki::{read, print, ast::Sexp};` で使える。
 //! reader / printer / ast を公開し、chumsky を表に出さない簡易入口 read / print も用意する。
@@ -57,7 +57,7 @@ fn error_to_sexp(e: &Rich<'_, char>) -> Sexp {
     ])
 }
 
-/// S式を CL 風の文字列に整形する。
+/// S式を Common Lisp 風の文字列に整形する。
 pub fn print(sexp: &ast::Sexp) -> String {
     printer::to_string(sexp)
 }
@@ -67,7 +67,7 @@ mod tests {
     use crate::ast::Sexp;
     use crate::{print, read};
 
-    /// read → print → read が元の値に一致すること。
+    /// read の後に print、その結果を再び read すると元の値に一致すること。
     fn roundtrip(s: &str) {
         let first = read(s).expect("1st parse");
         let printed = print(&first);

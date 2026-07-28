@@ -50,7 +50,7 @@ fn split_list(cons: &Cons) -> (Vec<&Value>, &Value) {
 fn label(value: &Value) -> String {
     match value {
         // 厳密 CL では nil ≡ () ≡ 偽。`EmptyList` 指定で nil と () は
-        // どちらもこの Value::Null に潰れる。Value::Nil は使われない。
+        // どちらもこの Value::Null に統一される。Value::Nil は使われない。
         Value::Nil => "nil".to_string(),
         Value::Null => "nil  ; ≡ () ≡ 偽".to_string(),
         // 真は t、偽は nil として表示（CL に偽の専用トークンは無い）。

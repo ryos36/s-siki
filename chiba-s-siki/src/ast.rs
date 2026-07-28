@@ -6,7 +6,7 @@
 /// S式 1 ノード。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sexp {
-    /// `nil` と `()` の両方。CL では同一物で、偽でもある。
+    /// `nil` と `()` の両方。Common Lisp では同一物で、偽でもある。
     Nil,
     /// シンボル（`foo` `t` `+` `car` など）。
     Symbol(String),

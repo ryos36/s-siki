@@ -1,4 +1,4 @@
-//! printer: [`Sexp`] → 文字列（CL 風）。
+//! printer: [`Sexp`] を文字列に変換する（Common Lisp 風）。
 //!
 //! reader と往復できることを目標にする:
 //! - キーワードは `:foo`、`nil` は `nil`、dotted pair は `(a . b)`。

@@ -9,8 +9,8 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 
 - `chiba-s-siki/` … S式ライブラリ（lib crate, import 名 `chiba_s_siki`）
   - `src/ast.rs` … `Sexp` 型（Nil/Symbol/Keyword/Int/Float/Str/List/Dotted）
-  - `src/reader.rs` … 文字列 → Sexp（chumsky 0.13 のパーサ）
-  - `src/printer.rs` … Sexp → 文字列（CL 風）
+  - `src/reader.rs` … 文字列を Sexp に変換（chumsky 0.13 のパーサ）
+  - `src/printer.rs` … Sexp を文字列に変換（Common Lisp 風）
   - `src/lib.rs` … 公開 API `read`/`print` ＋ エラーの S式化
 - `chiba-lisp/` … lisp 本体（bin、実行ファイル名 `cbcl`）。`chiba-s-siki` に path 依存。今は REPL
 - `lexpr-viewer/` `winnow-viewer/` … ライブラリ選定の比較プロトタイプ（参考保存。本体ではない）
@@ -20,21 +20,21 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 ## ビルド・テスト・実行
 
 - テスト: `cd chiba-s-siki && cargo test`
-- REPL 起動: `cd chiba-lisp && cargo run` → プロンプト `cbcl> `、`(quit)` か Ctrl-D で終了
+- REPL 起動: `cd chiba-lisp && cargo run` を実行するとプロンプト `cbcl> ` が出る。`(quit)` か Ctrl-D で終了
 - 公開 API: `chiba_s_siki::read(&str) -> Result<Sexp, Sexp>` / `print(&Sexp) -> String`
 
 ## 仕様・設計（編集時に守ること）
 
 - パーサは **chumsky 0.13**（決め手は失敗位置の expected 集合を自動収集できること）。
-- CL 風: `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。
-- 数値基数: `0x`/`0b`（C 風）と `#x`（CL 風）。値は `Int` 格納・**出力は 10 進**。C 風 `0o` と CL 風 `#b`/`#o`/`#nr` は未実装（TODO.md 参照）。
+- Common Lisp 風: `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。
+- 数値基数: `0x`/`0b`（C 風）と `#x`（Common Lisp 風）。値は `Int` 格納・**出力は 10 進**。C 風 `0o` と Common Lisp 風 `#b`/`#o`/`#nr` は未実装（TODO.md 参照）。
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` `#b` `#o` `#(` `#\` はパースエラー（reader が対応する `#` だけ明示的に許可している）。
 - **エラーも S式**: `read` の Err は `(error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`、複数は `(errors ...)`。
 - crate 間は path 依存（未公開のため）。公開すれば version 依存に切替可能。
 
-## はまりどころ
+## 注意点
 
-- chiba-s-siki のテストは現在 `#b`/`#o` を「拒否」と期待している。CL `#b`/`#o` を実装したら**該当テストを「受理」へ反転**する。
+- chiba-s-siki のテストは現在 `#b`/`#o` を「拒否」と期待している。Common Lisp の `#b`/`#o` を実装したら**該当テストを「受理」へ反転**する。
 - printer は `()` を `nil` に、基数を 10 進に正規化する（往復は値で一致、表記は変わる）。
 - `:expected` は chumsky の `RichPattern` 表示のままで `"'x'"` のように二重クォートになる。
 
@@ -42,3 +42,4 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 
 - `if`/`for`/`while` の本体は必ず `{ }` で囲む（1 行で書かない）。
 - `rm -rf` 禁止。不要物は `_DELETE/`（git 管理外）へ移す。
+- このライブラリは OpenCL 風の何かにも使われる。そのため、CL という言葉は Common Lisp か OpenCL かどちらを指すか曖昧になるので使わない。

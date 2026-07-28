@@ -1,7 +1,7 @@
 //! chiba-lisp バイナリ（cbcl）: S式の REPL。
 //!
-//! プロンプトを出して 1 行読み、S式として解釈し、CL 風に整形して返す。
-//! `(quit)` で終了。eval はまだ無いので、今は read → print の往復を返すだけ。
+//! プロンプトを出して 1 行読み、S式として解釈し、Common Lisp 風に整形して返す。
+//! `(quit)` で終了。eval はまだ無いので、今は read してから print した結果を返すだけ。
 //! S式コアは別 crate `chiba-s-siki`（import 名 `chiba_s_siki`）にある。
 
 use std::io::{self, Write};

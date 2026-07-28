@@ -1,12 +1,12 @@
-//! reader: 文字列 → [`Sexp`]。
+//! reader: 文字列を [`Sexp`] に変換する。
 //!
 //! 方針:
 //! - Common Lisp 風。`:keyword` に対応。
-//! - Scheme 固有の `#`（`#t` `#f` `#nil` 等）は **受け付けない**（CL に存在しないため）。
+//! - Scheme 固有の `#`（`#t` `#f` `#nil` 等）は **受け付けない**（Common Lisp に存在しないため）。
 //!   `#` 全体を禁じるのではなく、許す `#` を明示的に列挙する方針。
-//! - CL の基数記法 `#x`（16進）は受理する。`#b` `#o` `#nr` 等は今後追加予定。
-//! - `nil` ≡ `()` ≡ 偽（厳密 CL セマンティクス）。どちらも [`Sexp::Nil`] に潰す。
-//! - 数値は 10 進に加え `0x`/`0b`（C 風）と `#x`（CL 風）に対応。いずれも [`Sexp::Int`] に格納する。
+//! - Common Lisp の基数記法 `#x`（16進）は受理する。`#b` `#o` `#nr` 等は今後追加予定。
+//! - `nil` ≡ `()` ≡ 偽（厳密 Common Lisp セマンティクス）。どちらも [`Sexp::Nil`] に統一する。
+//! - 数値は 10 進に加え `0x`/`0b`（C 風）と `#x`（Common Lisp 風）に対応。いずれも [`Sexp::Int`] に格納する。
 
 use chumsky::prelude::*;
 
@@ -48,8 +48,8 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
                 Sexp::Int(if sign.is_some() { -v } else { v })
             });
 
-        // CL の #x（16進）。#X も可。符号は接頭辞の後（例: #x-FF）。
-        // CL 流の `#` 基数記法。今は #x のみ。#b #o #nr は今後追加予定。
+        // Common Lisp の #x（16進）。#X も可。符号は接頭辞の後（例: #x-FF）。
+        // Common Lisp 流の `#` 基数記法。今は #x のみ。#b #o #nr は今後追加予定。
         let cl_hex = just('#')
             .ignore_then(one_of("xX"))
             .ignore_then(one_of("+-").or_not())
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn rejects_scheme_radix_and_reader_macros() {
-        // #b #o（CL では使うが本実装は未対応）、ベクタ、文字は今は拒否。
+        // #b #o（Common Lisp では使うが本実装は未対応）、ベクタ、文字は今は拒否。
         assert!(is_err("#b1010"));
         assert!(is_err("#o17"));
         assert!(is_err("#(1 2 3)"));

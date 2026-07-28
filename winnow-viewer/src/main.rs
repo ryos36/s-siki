@@ -3,7 +3,7 @@
 //! 方針は chumsky 版と同じ:
 //! - Common Lisp 風。`:keyword` に対応。
 //! - Scheme 構文（`#t` `#x..` `#(..)` 等）は **受け付けない**（`#` を読む規則を持たない）。
-//! - `nil` ≡ `()` ≡ 偽。どちらも `Sexp::Nil` に潰す。
+//! - `nil` ≡ `()` ≡ 偽。どちらも `Sexp::Nil` に統一する。
 //! - 数値は今は 10 進のみ。将来 `0x` / `0b` は parse_number の先頭に分岐を足す。
 //!
 //! winnow らしさ:
@@ -202,7 +202,7 @@ fn main() {
           :ratio 0.75
           :enabled t          ; 真
           :disabled nil       ; 偽
-          :empty ()           ; nil と同一に潰れる
+          :empty ()           ; nil と同一の表現になる
           :tags (:alpha :beta :gamma)
           :window (:width 800 :height 600)
           :nested (a (b (c 1 2 3)))
