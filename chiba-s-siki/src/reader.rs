@@ -12,9 +12,11 @@ use chumsky::prelude::*;
 
 use crate::ast::Sexp;
 
-/// シンボル構成文字。`.` `#` `:` `(` `)` `"` `;` 空白は含めない。
+/// シンボル構成文字。`#` `:` `(` `)` `"` `;` 空白は含めない。
+/// `.` は含める（`:0.1` のようなバージョン番号keyword等のため）。
+/// 単独の `.`（dotted pair の区切り）とは `symbol` 側で区別する。
 fn is_sym_char(c: char) -> bool {
-    c.is_alphanumeric() || "+-*/=<>!?_&%$@~^".contains(c)
+    c.is_alphanumeric() || "+-*/=<>!?_&%$@~^.".contains(c)
 }
 
 /// 文字列を 1 つの S式として読むパーサ。末尾まで消費する。
@@ -155,16 +157,20 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
             .map(|s: &str| Sexp::Keyword(s.to_string()));
 
         // --- シンボル（nil だけ特別扱い） ---
+        // 単独の "." は dotted pair の区切りなので symbol としては受理しない
+        // (list 側の tail パーサに処理を譲る)。
         let symbol = any()
             .filter(|c: &char| is_sym_char(*c))
             .repeated()
             .at_least(1)
             .to_slice()
-            .map(|s: &str| {
-                if s == "nil" {
-                    Sexp::Nil
+            .try_map(|s: &str, span| {
+                if s == "." {
+                    Err(Rich::custom(span, "単独の . は symbol ではない"))
+                } else if s == "nil" {
+                    Ok(Sexp::Nil)
                 } else {
-                    Sexp::Symbol(s.to_string())
+                    Ok(Sexp::Symbol(s.to_string()))
                 }
             });
 
@@ -280,6 +286,19 @@ mod tests {
         assert_eq!(
             parse("(a (b c))"),
             Sexp::List(vec![sym("a"), Sexp::List(vec![sym("b"), sym("c")])])
+        );
+    }
+
+    #[test]
+    fn keyword_with_dot() {
+        // vsm-linker の .param/.stparam が `(:version :0.1)` のように
+        // ドットを含む keyword をバージョン番号として使う。
+        assert_eq!(
+            parse("(:version :0.1)"),
+            Sexp::List(vec![
+                Sexp::Keyword("version".to_string()),
+                Sexp::Keyword("0.1".to_string()),
+            ])
         );
     }
 
