@@ -315,6 +315,92 @@ mod tests {
     }
 
     #[test]
+    fn symbols_with_dot() {
+        // Common Lisp では . はシンボル構成文字。単独の "." だけが
+        // consing dot として特別扱いされる。
+        assert_eq!(parse("a.b"), sym("a.b"));
+        assert_eq!(parse("a."), sym("a."));
+        assert_eq!(parse(".a."), sym(".a."));
+    }
+
+    #[test]
+    fn lone_dot_is_not_a_symbol() {
+        // 単独の "." は consing dot 用の予約トークンで、list の外では
+        // 意味を持たずエラーになる。
+        assert!(is_err("."));
+    }
+
+    #[test]
+    fn dot_needs_both_side_space_for_consing() {
+        // consing dot として機能するのは "." が独立したトークンの場合のみ。
+        // 片側にでも空白がなければシンボルの一部として飲み込まれる。
+        assert_eq!(parse("(a.b)"), Sexp::List(vec![sym("a.b")]));
+        assert_eq!(parse("(a .b)"), Sexp::List(vec![sym("a"), sym(".b")]));
+        assert_eq!(parse("(a. b)"), Sexp::List(vec![sym("a."), sym("b")]));
+    }
+
+    #[test]
+    fn colon_prefixed_symbol_is_keyword() {
+        assert_eq!(parse(":a"), Sexp::Keyword("a".to_string()));
+        assert_eq!(
+            parse("(:a :b)"),
+            Sexp::List(vec![
+                Sexp::Keyword("a".to_string()),
+                Sexp::Keyword("b".to_string())
+            ])
+        );
+    }
+
+    #[test]
+    fn lone_colon_is_error() {
+        assert!(is_err(":"));
+        assert!(is_err("(:)"));
+    }
+
+    #[test]
+    fn colon_not_at_symbol_start_is_rejected_at_top_level() {
+        // : はシンボル構成文字に含まれないため、シンボル途中に現れると
+        // そこでトークンが終わり、続く : が余ってエラーになる
+        // (Common Lisp のパッケージ修飾子 package:symbol は未対応)。
+        assert!(is_err("a:b"));
+        assert!(is_err("a:"));
+        assert!(is_err("a::b"));
+        assert!(is_err("::a"));
+    }
+
+    #[test]
+    fn colon_inside_list_silently_splits_into_two_atoms() {
+        // 既知の問題: list の中では区切りが無くても symbol と keyword に
+        // 分解されてしまう。Common Lisp のパッケージ修飾子構文としては
+        // 扱われず、意図しない2要素になる。
+        assert_eq!(
+            parse("(a:b)"),
+            Sexp::List(vec![sym("a"), Sexp::Keyword("b".to_string())])
+        );
+    }
+
+    #[test]
+    fn lone_hash_is_error() {
+        assert!(is_err("#"));
+        assert!(is_err("(#)"));
+    }
+
+    #[test]
+    fn hash_not_a_valid_radix_prefix_is_rejected_at_top_level() {
+        assert!(is_err("a#b"));
+        assert!(is_err("a#x1"));
+    }
+
+    #[test]
+    fn hash_inside_list_silently_splits_into_two_atoms() {
+        // 既知の問題: Common Lisp では # はトークン先頭以外では通常の
+        // シンボル構成文字だが、本実装は # を一切シンボル文字に含めない
+        // ため、list の中で symbol と 基数リテラル に分解されてしまう。
+        // 本来は Symbol("a#x1") になるべき。
+        assert_eq!(parse("(a#x1)"), Sexp::List(vec![sym("a"), Sexp::Int(1)]));
+    }
+
+    #[test]
     fn line_comments_ignored() {
         assert_eq!(parse("; comment\n42"), Sexp::Int(42));
         assert_eq!(parse("(1 ; x\n 2)"), Sexp::List(vec![Sexp::Int(1), Sexp::Int(2)]));
