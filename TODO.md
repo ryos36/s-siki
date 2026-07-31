@@ -1,6 +1,6 @@
 # s-siki / chiba-lisp — 状況メモ
 
-最終更新: 2026-07-28
+最終更新: 2026-07-31
 
 セッションをまたいで再開できるよう、進捗・todo・懸念を記録する生きたドキュメント。
 概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
@@ -13,8 +13,8 @@
 - **printer**: Common Lisp 風出力。read の後に print し、その結果を再び read する往復一致を確認。
 - **エラーも S式**: `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`。複数はタグなしで `((:error ...) (:error ...) ...)`。
 - **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。
-- **テスト**: chiba-s-siki に `cargo test` で 23 件（OK 系・NG 系=Scheme 拒否・往復・エラー構造）。
-- **配布**: chiba-s-siki を crates.io に公開済み（v0.1.0）。https://crates.io/crates/chiba-s-siki
+- **テスト**: chiba-s-siki に `cargo test` で 34 件（OK 系・NG 系=Scheme 拒否・往復・エラー構造・ドット/コロン/シャープの境界）。
+- **配布**: chiba-s-siki を crates.io に公開済み（v0.2.0）。https://crates.io/crates/chiba-s-siki
 
 ## やるべきこと（優先順位・要相談）
 
