@@ -1,9 +1,9 @@
 [package]
 name = "chiba-lisp"
 version = "0.1.0"
-edition = "2024"
+edition.workspace = true
 
-# bin only。S式コアは chiba-s-siki crate に分離した。実行ファイル名は cbcl。
+# 実行ファイル名は cbcl。REPL 本体は src/lib.rs 側にあり、main.rs はそれを呼ぶだけ。
 [[bin]]
 name = "cbcl"
 path = "src/main.rs"

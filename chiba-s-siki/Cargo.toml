@@ -1,10 +1,10 @@
 [package]
 name = "chiba-s-siki"
 version = "0.2.0"
-edition = "2024"
+edition.workspace = true
 license = "MIT"
 description = "S式を読むCommon Lisp風のパーサライブラリ"
 repository = "https://github.com/ryos36/s-siki"
 
 [dependencies]
-chumsky = "0.13.0"
+chumsky.workspace = true

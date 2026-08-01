@@ -7,6 +7,8 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 
 ## 構成
 
+cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-viewer/` `winnow-viewer/` は比較用プロトタイプのため workspace から除外している。
+
 - `chiba-s-siki/` … S式ライブラリ（lib crate, import 名 `chiba_s_siki`）
   - `src/ast.rs` … `Sexp` 型（Nil/Symbol/Keyword/Int/Float/Str/List/Dotted）
   - `src/reader.rs` … 文字列を Sexp に変換（chumsky 0.13 のパーサ）
@@ -19,8 +21,8 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 
 ## ビルド・テスト・実行
 
-- テスト: `cd chiba-s-siki && cargo test`
-- REPL 起動: `cd chiba-lisp && cargo run` を実行するとプロンプト `cbcl> ` が出る。`(quit)` か Ctrl-D で終了
+- テスト: ルートで `cargo test --workspace`
+- REPL 起動: ルートで `cargo run -p chiba-lisp` を実行するとプロンプト `cbcl> ` が出る。`(quit)` か Ctrl-D で終了
 - 公開 API: `chiba_s_siki::read(&str) -> Result<Sexp, Sexp>` / `print(&Sexp) -> String`
 
 ## 仕様・設計（編集時に守ること）
