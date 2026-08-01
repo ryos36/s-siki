@@ -1,20 +1,34 @@
 //! 処理系の状態全体。第1段階では値・ヒープ・GC・シンボル・パッケージだけを持つ。
 //! 環境・呼び出しフレーム・特殊形式のディスパッチ表は、評価器を作る段階で足す。
 
+use crate::env::EnvArena;
 use crate::gc::{GcPolicy, RootStack};
 use crate::heap::Heap;
 use crate::object::Object;
 use crate::package::{InternStatus, PackageId, PackageTable};
+use crate::special_op::SpecialTable;
 use crate::symbol::SymbolCell;
-use crate::value::{SymId, Value};
+use crate::value::{EnvId, SymId, Value};
 
 pub struct Vm {
     pub heap: Heap,
     pub packages: PackageTable,
+    /// レキシカル環境。cons/symbol/object とは別の添字空間なので Heap の外に置く
+    /// （`resolve_var` が `&Heap` と `&EnvArena` を同時に借りられるようにする）。
+    pub envs: EnvArena,
+    /// トップレベルの環境。束縛を持たない `envs` の根で、常に生存する。
+    pub global_env: EnvId,
     pub roots: RootStack,
     pub gc: GcPolicy,
     pub gc_threshold: usize,
     pub gensym_counter: u64,
+    /// 特殊形式のディスパッチ表。chiba-lisp が起動時に埋める
+    /// （core は個々の特殊形式の意味を知らない）。
+    pub specials: SpecialTable,
+    /// eval の再帰の深さ。暴走（無限再帰）を Rust のスタックオーバーフローで
+    /// 落ちる前に検出するためだけの簡易な上限。
+    pub depth: usize,
+    pub max_depth: usize,
 }
 
 impl Vm {
@@ -28,13 +42,21 @@ impl Vm {
         let t = alloc_self_evaluating(&mut heap, "T");
         debug_assert_eq!(t, SymId::T, "T は必ず2番目に確保される");
 
+        let mut envs = EnvArena::new();
+        let global_env = envs.alloc(None);
+
         Vm {
             heap,
             packages: PackageTable::new(),
+            envs,
+            global_env,
             roots: RootStack::default(),
             gc: GcPolicy::Off,
             gc_threshold: 4096,
             gensym_counter: 0,
+            specials: SpecialTable::empty(),
+            depth: 0,
+            max_depth: 2000,
         }
     }
 

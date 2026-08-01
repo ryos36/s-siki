@@ -1,0 +1,137 @@
+//! 数値以外の組み込み関数（cons 操作・述語）。
+
+use chiba_lisp_core::control::Control;
+use chiba_lisp_core::eval::{car, cdr, list_from_vec, signal_error};
+use chiba_lisp_core::value::Value;
+use chiba_lisp_core::values::Values;
+use chiba_lisp_core::vm::Vm;
+
+fn bool_value(b: bool) -> Value {
+    if b { Value::T } else { Value::NIL }
+}
+
+fn arg1(vm: &mut Vm, args: &[Value]) -> Result<Value, Control> {
+    args.first()
+        .copied()
+        .ok_or_else(|| signal_error(vm, "PROGRAM-ERROR", Value::NIL))
+}
+
+fn arg2(vm: &mut Vm, args: &[Value]) -> Result<(Value, Value), Control> {
+    if args.len() != 2 {
+        return Err(signal_error(vm, "PROGRAM-ERROR", Value::NIL));
+    }
+    Ok((args[0], args[1]))
+}
+
+pub fn car_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let a = arg1(vm, args)?;
+    Ok(Values::one(car(vm, a)?))
+}
+
+pub fn cdr_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let a = arg1(vm, args)?;
+    Ok(Values::one(cdr(vm, a)?))
+}
+
+pub fn cons_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let (a, b) = arg2(vm, args)?;
+    Ok(Values::one(vm.cons(a, b)))
+}
+
+pub fn list_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    Ok(Values::one(list_from_vec(vm, args)))
+}
+
+pub fn eq_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let (a, b) = arg2(vm, args)?;
+    Ok(Values::one(bool_value(a.is_eq(b))))
+}
+
+pub fn not_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let a = arg1(vm, args)?;
+    Ok(Values::one(bool_value(a.is_nil())))
+}
+
+pub fn null_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    not_fn(vm, args)
+}
+
+pub fn atom_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let a = arg1(vm, args)?;
+    Ok(Values::one(bool_value(a.is_atom())))
+}
+
+pub fn consp_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let a = arg1(vm, args)?;
+    Ok(Values::one(bool_value(a.is_cons())))
+}
+
+pub fn symbolp_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let a = arg1(vm, args)?;
+    Ok(Values::one(bool_value(a.is_symbol())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vm() -> Vm {
+        chiba_lisp_core::boot::make_vm()
+    }
+
+    #[test]
+    fn cons_car_cdr_round_trip() {
+        let mut vm = vm();
+        let c = cons_fn(&mut vm, &[Value::Fixnum(1), Value::Fixnum(2)])
+            .unwrap()
+            .primary();
+        assert!(matches!(
+            car_fn(&mut vm, &[c]).unwrap().primary(),
+            Value::Fixnum(1)
+        ));
+        assert!(matches!(
+            cdr_fn(&mut vm, &[c]).unwrap().primary(),
+            Value::Fixnum(2)
+        ));
+    }
+
+    #[test]
+    fn list_builds_proper_list() {
+        let mut vm = vm();
+        let l = list_fn(&mut vm, &[Value::Fixnum(1), Value::Fixnum(2)])
+            .unwrap()
+            .primary();
+        let items = chiba_lisp_core::eval::list_to_vec(&mut vm, l).unwrap();
+        assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn eq_compares_by_identity() {
+        let mut vm = vm();
+        assert!(
+            eq_fn(&mut vm, &[Value::Fixnum(1), Value::Fixnum(1)])
+                .unwrap()
+                .primary()
+                .is_true()
+        );
+        let a = cons_fn(&mut vm, &[Value::Fixnum(1), Value::NIL])
+            .unwrap()
+            .primary();
+        let b = cons_fn(&mut vm, &[Value::Fixnum(1), Value::NIL])
+            .unwrap()
+            .primary();
+        assert!(!eq_fn(&mut vm, &[a, b]).unwrap().primary().is_true());
+    }
+
+    #[test]
+    fn not_and_null_are_true_only_for_nil() {
+        let mut vm = vm();
+        assert!(not_fn(&mut vm, &[Value::NIL]).unwrap().primary().is_true());
+        assert!(
+            !not_fn(&mut vm, &[Value::Fixnum(0)])
+                .unwrap()
+                .primary()
+                .is_true()
+        );
+    }
+}

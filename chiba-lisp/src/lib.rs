@@ -1,16 +1,25 @@
-//! chiba-lisp: S式 REPL のライブラリ本体。
+//! chiba-lisp: REPL のライブラリ本体。
 //!
 //! REPL のループを `repl` としてここに置き、`main.rs`（バイナリ `cbcl`）は
 //! それを標準入出力に接続して呼ぶだけにする。こうしておくと REPL の入出力を
 //! 文字列で検証するテストが、プロセスを起動せずに書ける。
 //!
-//! eval はまだ無いので、今は read してから print した結果を返すだけ。
-//! S式コアは別 crate `chiba-s-siki`（import 名 `chiba_s_siki`）にある。
+//! read（chiba-s-siki）→ bridge（`Sexp` を `Value` へ）→ eval（chiba-lisp-core）
+//! → print、という流れ。
+
+pub mod bridge;
+pub mod builtins;
+pub mod numeric;
+pub mod printer;
+pub mod runtime;
+pub mod special;
 
 use std::io::{self, BufRead, Write};
 
+use chiba_lisp_core::control::Control;
+use chiba_lisp_core::vm::Vm;
 use chiba_s_siki::ast::Sexp;
-use chiba_s_siki::{print, read};
+use chiba_s_siki::read;
 
 /// `(quit)` かどうか。
 /// reader は既定で ANSI 準拠（readtable-case :upcase）なので、`quit` と
@@ -24,9 +33,14 @@ fn is_quit(sexp: &Sexp) -> bool {
 }
 
 /// REPL 本体。`input` から1行ずつ読み、プロンプトと結果を `out` に書く。
-/// `(quit)` か入力の EOF で戻る。
+/// `(quit)` か入力の EOF で戻る。`Vm` はこの呼び出しの間ずっと1つを使うので、
+/// `(setq x 10)` のような大域状態は次の行にも引き継がれる。
 pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
-    writeln!(out, "chiba-lisp (cbcl) — S式 REPL。終了は (quit)。")?;
+    writeln!(
+        out,
+        "chiba-lisp (cbcl) — Common Lisp 風 small lisp。終了は (quit)。"
+    )?;
+    let mut vm = runtime::boot();
 
     let mut line = String::new();
     loop {
@@ -51,15 +65,30 @@ pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
                 if is_quit(&sexp) {
                     break;
                 }
-                writeln!(out, "{}", print(&sexp))?;
+                writeln!(out, "{}", eval_and_print(&mut vm, &sexp))?;
             }
             Err(err) => {
-                // エラーも S式。そのまま整形して表示する。
-                writeln!(out, "{}", print(&err))?;
+                // reader のエラーは S式なので chiba-s-siki の printer で表示する。
+                writeln!(out, "{}", chiba_s_siki::print(&err))?;
             }
         }
     }
     Ok(())
+}
+
+fn eval_and_print(vm: &mut Vm, sexp: &Sexp) -> String {
+    let value = match bridge::sexp_to_value(vm, sexp) {
+        Ok(v) => v,
+        Err(msg) => return format!(";; 対応していない構文: {msg}"),
+    };
+    let env = vm.global_env;
+    match chiba_lisp_core::eval::eval1(vm, value, env) {
+        Ok(v) => printer::print(vm, v),
+        Err(Control::Signal { condition }) => {
+            format!(";; エラー: {}", printer::print(vm, condition))
+        }
+        Err(_) => ";; 制御が予期せず最上位まで抜けた（block/catch はまだ未実装）".to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -75,18 +104,39 @@ mod tests {
     }
 
     #[test]
-    fn echoes_read_print_result() {
-        let out = run("(1 2 3)\n");
-        assert!(out.contains("(1 2 3)"), "出力: {out:?}");
+    fn evaluates_arithmetic() {
+        let out = run("(+ 1 2)\n");
+        assert!(out.contains("3"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn let_binds_and_computes() {
+        let out = run("(let ((x 5)) (* x x))\n");
+        assert!(out.contains("25"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn let_star_sees_earlier_bindings() {
+        let out = run("(let* ((x 2) (y (* x 3))) y)\n");
+        assert!(out.contains("6"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn immediate_lambda_call() {
+        let out = run("((lambda (x y) (if (< x y) x y)) 3 7)\n");
+        assert!(out.contains("3"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn function_and_funcall_style_apply() {
+        let out = run("(let* ((f (function car)) (l (list 1 2 3))) f)\n");
+        assert!(out.contains("FUNCTION"), "出力: {out:?}");
     }
 
     #[test]
     fn quit_stops_the_loop() {
-        let out = run("(quit)\n(1 2 3)\n");
-        assert!(
-            !out.contains("(1 2 3)"),
-            "quit 後の入力は無視されるべき: {out:?}"
-        );
+        let out = run("(quit)\n(+ 1 2)\n");
+        assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");
     }
 
     #[test]
@@ -104,7 +154,19 @@ mod tests {
 
     #[test]
     fn empty_line_is_skipped() {
-        let out = run("\n(42)\n");
-        assert!(out.contains("(42)"), "出力: {out:?}");
+        let out = run("\n(+ 40 2)\n");
+        assert!(out.contains("42"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn state_persists_across_lines() {
+        let out = run("(setq x 10)\n(+ x 1)\n");
+        assert!(out.contains("11"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn unbound_variable_reports_error_without_crashing() {
+        let out = run("undefined-name\n");
+        assert!(out.contains("エラー"), "出力: {out:?}");
     }
 }

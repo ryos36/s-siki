@@ -1,15 +1,17 @@
 //! mark 段階: シャドースタックとパッケージから辿れるものすべてに
 //! 到達フラグを立てる。sweep（解放）はまだ実装しない。
 
+use crate::function::Code;
 use crate::heap::GcRef;
 use crate::object::Object;
-use crate::value::{SymId, Value};
+use crate::value::{EnvId, SymId, Value};
 use crate::vm::Vm;
 
 pub fn mark_all(vm: &mut Vm) {
     vm.heap.cons.clear_marks();
     vm.heap.syms.clear_marks();
     vm.heap.objs.clear_marks();
+    vm.envs.clear_marks();
     vm.heap.gray.clear();
 
     // 1. NIL と T は値表現の公理（Value::NIL / Value::T が常に指す）なので、
@@ -17,11 +19,14 @@ pub fn mark_all(vm: &mut Vm) {
     vm.heap.gray.push(GcRef::Sym(SymId::NIL));
     vm.heap.gray.push(GcRef::Sym(SymId::T));
 
-    // 2. シャドースタック上の値を根として登録する。
-    //    EnvId の根は環境の実装（第3段階）まで存在しないので、まだ辿らない。
+    // 2. シャドースタック上の値・環境を根として登録する。
     let roots: Vec<Value> = vm.roots.iter_values().collect();
     for v in roots {
         seed(&mut vm.heap.gray, v);
+    }
+    let root_envs: Vec<EnvId> = vm.roots.iter_envs().collect();
+    for e in root_envs {
+        vm.heap.gray.push(GcRef::Env(e));
     }
 
     // 3. パッケージに intern 済みの全シンボルを根として登録する
@@ -35,6 +40,9 @@ pub fn mark_all(vm: &mut Vm) {
     for id in interned {
         vm.heap.gray.push(GcRef::Sym(id));
     }
+
+    // グローバル環境は常に生存する（レキシカルなトップレベルの根）。
+    vm.heap.gray.push(GcRef::Env(vm.global_env));
 
     // 4. gray が尽きるまで辿る。
     while let Some(r) = vm.heap.gray.pop() {
@@ -53,6 +61,14 @@ pub fn mark_all(vm: &mut Vm) {
                         // 文字列は葉。子を持たない。バリアントが増えたら
                         // ここで内容の Value も辿るようにする。
                         Object::Str(_) => {}
+                        Object::Function(f) => {
+                            vm.heap.gray.push(GcRef::Env(f.env));
+                            match &f.code {
+                                Code::Forms(body) => seed(&mut vm.heap.gray, *body),
+                                Code::Native(_) => {}
+                                Code::Ast(id) => vm.heap.gray.push(GcRef::Obj(*id)),
+                            }
+                        }
                     }
                 }
             }
@@ -69,6 +85,19 @@ pub fn mark_all(vm: &mut Vm) {
                         seed(&mut vm.heap.gray, v);
                     }
                     seed(&mut vm.heap.gray, plist);
+                }
+            }
+            GcRef::Env(e) => {
+                if vm.envs.mark(e) {
+                    let env = vm.envs.get(e);
+                    let parent = env.parent;
+                    let values: Vec<Value> = env.vars.iter().map(|slot| slot.value).collect();
+                    for v in values {
+                        seed(&mut vm.heap.gray, v);
+                    }
+                    if let Some(p) = parent {
+                        vm.heap.gray.push(GcRef::Env(p));
+                    }
                 }
             }
         }

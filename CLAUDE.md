@@ -1,6 +1,6 @@
 # s-siki / chiba-lisp
 
-Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本体の 2 crate 構成。
+Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋評価器中核＋ lisp 本体の 3 crate 構成。
 
 **進捗・やるべきこと・懸念は [TODO.md](TODO.md) に集約**（セッション再開時はまず TODO.md を読む）。
 この CLAUDE.md は変わりにくい概要・コマンド・設計ルールを置く。
@@ -9,15 +9,27 @@ Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋ lisp 本�
 
 cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-viewer/` `winnow-viewer/` は比較用プロトタイプのため workspace から除外している。
 
-- `chiba-s-siki/` … S式ライブラリ（lib crate, import 名 `chiba_s_siki`）
-  - `src/ast.rs` … `Sexp` 型（Nil/Symbol/Keyword/Int/Float/Str/List/Dotted）
-  - `src/reader.rs` … 文字列を Sexp に変換（chumsky 0.13 のパーサ）
+- `chiba-s-siki/` … S式ライブラリ（lib crate, import 名 `chiba_s_siki`）。**構文だけ**を担当し、意味づけ（シンボルのインターン等）はしない
+  - `src/ast.rs` … `Sexp` 型（`#[non_exhaustive]`。Nil/Symbol/Keyword/Qualified/Uninterned/Int/Float/Str/Char/List/Dotted/Vector/Backquote/Comma/CommaAt）
+  - `src/reader.rs` … 文字列を Sexp に変換（chumsky 0.13 でリスト・文字列等の構造を、トークン蓄積+解釈でシンボル・数値等を読む）
+  - `src/config.rs` … `ReaderConfig`/`ReadtableCase`（既定は ANSI 準拠。`tools()` は vsm-linker 等の設定ファイル読み取り用途）
   - `src/printer.rs` … Sexp を文字列に変換（Common Lisp 風）
-  - `src/lib.rs` … 公開 API `read`/`print` ＋ エラーの S式化
-- `chiba-lisp/` … lisp 本体（bin、実行ファイル名 `cbcl`）。`chiba-s-siki` に path 依存。今は REPL
+  - `src/lib.rs` … 公開 API `read`/`read_with`/`read_all`/`print` ＋ エラーの S式化
+- `chiba-lisp-core/` … 評価器のランタイム中核（lib crate, import 名 `chiba_lisp_core`）。言語仕様（特殊形式・組み込み関数）は持たない
+  - `src/value.rs` `src/cons.rs` `src/object.rs` `src/symbol.rs` `src/package.rs` `src/env.rs` `src/function.rs` `src/values.rs` `src/control.rs` … 値・ヒープ・シンボル・パッケージ・環境・関数・多値・非局所脱出の型
+  - `src/gc/` … GC。値は arena（添字参照）に置き、根はシャドースタック（`RootStack`）で明示管理。安全点は Alloc と EvalStep の2種類のみ。mark 段階まで実装（sweep は未実装）。`gc-stress` フィーチャで全安全点に全 GC + 検証を強制できる
+  - `src/eval.rs` … eval/apply の骨格。`vm.specials`（`SpecialTable`）を通じて chiba-lisp が特殊形式を注入する
+  - `src/boot.rs` … `COMMON-LISP`/`KEYWORD`/`COMMON-LISP-USER` の3パッケージと `NIL`/`T`/25個の特殊形式シンボルを揃えた `Vm` を作る
+- `chiba-lisp/` … lisp 本体（lib + bin、実行ファイル名 `cbcl`）。特殊形式の実装・組み込み関数・S式との橋渡しを持つ
+  - `src/bridge.rs` … chiba-s-siki の `Sexp` を chiba-lisp-core の `Value` に変換（インターン）
+  - `src/special.rs` … 特殊形式の実装（quote/if/progn/setq/function/let/let\*）
+  - `src/numeric.rs` `src/builtins.rs` … 組み込み関数
+  - `src/printer.rs` … `Value` を文字列に変換
+  - `src/runtime.rs` … `chiba_lisp_core::boot::make_vm` に特殊形式・組み込み関数を配線した `Vm` を作る
+  - `src/lib.rs` … REPL 本体（`repl`）。`src/main.rs` は標準入出力に繋ぐだけ
 - `lexpr-viewer/` `winnow-viewer/` … ライブラリ選定の比較プロトタイプ（参考保存。本体ではない）
 
-名前: パッケージ `chiba-lisp` / 実行ファイル `cbcl` / ライブラリ import 名 `chiba_s_siki`。
+名前: パッケージ `chiba-lisp` / 実行ファイル `cbcl` / ライブラリ import 名 `chiba_s_siki` / `chiba_lisp_core`。
 
 ## ビルド・テスト・実行
 

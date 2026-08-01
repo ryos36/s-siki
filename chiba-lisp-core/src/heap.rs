@@ -6,7 +6,7 @@
 use crate::cons::ConsArena;
 use crate::object::{LispString, ObjArena, Object};
 use crate::symbol::{SymbolArena, SymbolCell};
-use crate::value::{ConsId, ObjId, SymId, Value};
+use crate::value::{ConsId, EnvId, ObjId, SymId, Value};
 
 /// GC が辿る参照の種別。mark 段階の作業リスト（`gray`）の要素。
 #[derive(Clone, Copy)]
@@ -14,6 +14,7 @@ pub enum GcRef {
     Cons(ConsId),
     Sym(SymId),
     Obj(ObjId),
+    Env(EnvId),
 }
 
 #[derive(Default)]
@@ -84,6 +85,7 @@ impl Heap {
     pub fn string_chars(&self, id: ObjId) -> &[char] {
         match self.object(id) {
             Object::Str(s) => &s.chars,
+            Object::Function(_) => panic!("文字列ではなく関数だった: {id:?}"),
         }
     }
 

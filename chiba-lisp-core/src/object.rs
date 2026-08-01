@@ -1,14 +1,17 @@
 //! cons / シンボル以外のヒープオブジェクト。
 //!
-//! 今のところ文字列だけを持つ。ベクタ・関数・ハッシュ表・構造体などは
-//! 対応する段階（評価器・データ型）で `Object` にバリアントを足していく。
+//! 文字列と関数を持つ。ベクタ・ハッシュ表・構造体などは対応する段階
+//! （データ型）で `Object` にバリアントを足していく。
 
+use crate::function::Function;
 use crate::value::ObjId;
 
 /// cons でもシンボルでもないヒープオブジェクト。
 pub enum Object {
     /// 文字列。`(setf (char s i))` を正しく扱えるよう `Vec<char>` で持つ。
     Str(LispString),
+    /// クロージャ・組み込み関数。
+    Function(Function),
 }
 
 pub struct LispString {
@@ -120,6 +123,7 @@ mod tests {
         }));
         match a.get(id) {
             Object::Str(s) => assert_eq!(s.chars, vec!['h', 'i']),
+            Object::Function(_) => panic!("Str のはず"),
         }
     }
 

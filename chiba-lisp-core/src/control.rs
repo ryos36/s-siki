@@ -39,6 +39,7 @@ pub enum ExitKind {
 }
 
 /// 非局所脱出。`Result` の `Err` 側に載せて `?` で自然に伝播させる。
+#[derive(Debug)]
 pub enum Control {
     /// return-from。対応する block まで巻き戻す。
     Return { block: BlockId, values: Values },

@@ -98,6 +98,42 @@ impl SpecialOp {
     }
 }
 
+/// 特殊形式の実装。`args` はオペレータを除いた残りのリスト。
+pub type SpecialFn = fn(
+    &mut crate::vm::Vm,
+    crate::value::Value,
+    crate::value::EnvId,
+) -> Result<crate::values::Values, crate::control::Control>;
+
+/// `SpecialOp` を添字にした関数表。chiba-lisp が起動時に埋める
+/// （core は個々の特殊形式の意味を知らない）。
+pub struct SpecialTable {
+    fns: [Option<SpecialFn>; SpecialOp::COUNT],
+}
+
+impl SpecialTable {
+    pub const fn empty() -> SpecialTable {
+        SpecialTable {
+            fns: [None; SpecialOp::COUNT],
+        }
+    }
+
+    pub fn set(&mut self, op: SpecialOp, f: SpecialFn) {
+        self.fns[op as usize] = Some(f);
+    }
+
+    #[inline]
+    pub fn get(&self, op: SpecialOp) -> Option<SpecialFn> {
+        self.fns[op as usize]
+    }
+}
+
+impl Default for SpecialTable {
+    fn default() -> SpecialTable {
+        SpecialTable::empty()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

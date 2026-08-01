@@ -8,6 +8,9 @@
 pub mod boot;
 pub mod cons;
 pub mod control;
+pub mod env;
+pub mod eval;
+pub mod function;
 pub mod gc;
 pub mod heap;
 pub mod object;

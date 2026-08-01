@@ -7,6 +7,7 @@
 use crate::value::Value;
 
 /// 多値。
+#[derive(Debug)]
 pub enum Values {
     One(Value),
     /// 0 値または 2 値以上。長さ1の `Multi` は作らない（`from_vec` が正規化する）。
