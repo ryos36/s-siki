@@ -1,0 +1,175 @@
+//! mark 段階: シャドースタックとパッケージから辿れるものすべてに
+//! 到達フラグを立てる。sweep（解放）はまだ実装しない。
+
+use crate::heap::GcRef;
+use crate::object::Object;
+use crate::value::{SymId, Value};
+use crate::vm::Vm;
+
+pub fn mark_all(vm: &mut Vm) {
+    vm.heap.cons.clear_marks();
+    vm.heap.syms.clear_marks();
+    vm.heap.objs.clear_marks();
+    vm.heap.gray.clear();
+
+    // 1. NIL と T は値表現の公理（Value::NIL / Value::T が常に指す）なので、
+    //    パッケージへの登録状況（boot 前かどうか）に関わらず常に到達可能とする。
+    vm.heap.gray.push(GcRef::Sym(SymId::NIL));
+    vm.heap.gray.push(GcRef::Sym(SymId::T));
+
+    // 2. シャドースタック上の値を根として登録する。
+    //    EnvId の根は環境の実装（第3段階）まで存在しないので、まだ辿らない。
+    let roots: Vec<Value> = vm.roots.iter_values().collect();
+    for v in roots {
+        seed(&mut vm.heap.gray, v);
+    }
+
+    // 3. パッケージに intern 済みの全シンボルを根として登録する
+    //    （intern 済みシンボルは、何かに参照されていなくても常に生存する）。
+    let mut interned: Vec<SymId> = Vec::new();
+    for pkg in vm.packages.ids() {
+        let p = vm.packages.get(pkg);
+        interned.extend(p.internal.values().copied());
+        interned.extend(p.external.values().copied());
+    }
+    for id in interned {
+        vm.heap.gray.push(GcRef::Sym(id));
+    }
+
+    // 4. gray が尽きるまで辿る。
+    while let Some(r) = vm.heap.gray.pop() {
+        match r {
+            GcRef::Cons(c) => {
+                if vm.heap.cons.mark(c) {
+                    let car = vm.heap.cons.car(c);
+                    let cdr = vm.heap.cons.cdr(c);
+                    seed(&mut vm.heap.gray, car);
+                    seed(&mut vm.heap.gray, cdr);
+                }
+            }
+            GcRef::Obj(o) => {
+                if vm.heap.objs.mark(o) {
+                    match vm.heap.objs.get(o) {
+                        // 文字列は葉。子を持たない。バリアントが増えたら
+                        // ここで内容の Value も辿るようにする。
+                        Object::Str(_) => {}
+                    }
+                }
+            }
+            GcRef::Sym(s) => {
+                // uninterned シンボル（gensym / make-symbol）は、パッケージ
+                // からではなく、値としてどこかに保持されていて初めて
+                // ここに来る。interned/uninterned を区別せず、同じ経路で
+                // 「保持している値」を辿る。
+                if vm.heap.syms.mark(s) {
+                    let cell = vm.heap.syms.get(s);
+                    let held = [cell.value, cell.function, cell.setf_function];
+                    let plist = cell.plist;
+                    for v in held.into_iter().flatten() {
+                        seed(&mut vm.heap.gray, v);
+                    }
+                    seed(&mut vm.heap.gray, plist);
+                }
+            }
+        }
+    }
+}
+
+fn seed(gray: &mut Vec<GcRef>, v: Value) {
+    match v {
+        Value::Cons(c) => gray.push(GcRef::Cons(c)),
+        Value::Symbol(s) => gray.push(GcRef::Sym(s)),
+        Value::Object(o) => gray.push(GcRef::Obj(o)),
+        Value::Fixnum(_) | Value::Float(_) | Value::Char(_) | Value::Marker(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rooted_cons_chain_is_fully_marked() {
+        let mut vm = Vm::new();
+        let inner = vm.cons(Value::Fixnum(1), Value::NIL);
+        let outer = vm.cons(Value::Fixnum(2), inner);
+        vm.roots.push_value(outer);
+
+        vm.collect();
+
+        let Value::Cons(outer_id) = outer else {
+            unreachable!()
+        };
+        let Value::Cons(inner_id) = inner else {
+            unreachable!()
+        };
+        assert!(vm.heap.cons.is_marked(outer_id));
+        assert!(
+            vm.heap.cons.is_marked(inner_id),
+            "根から辿れる先も到達可能になるべき"
+        );
+    }
+
+    #[test]
+    fn unrooted_cons_is_not_marked() {
+        let mut vm = Vm::new();
+        let orphan = vm.cons(Value::Fixnum(99), Value::NIL);
+        // 根に載せない。
+
+        vm.collect();
+
+        let Value::Cons(id) = orphan else {
+            unreachable!()
+        };
+        assert!(
+            !vm.heap.cons.is_marked(id),
+            "根から辿れない値はマークされないはず"
+        );
+    }
+
+    #[test]
+    fn interned_symbols_are_always_marked_even_without_roots() {
+        let mut vm = Vm::new();
+        let pkg = vm.packages.make_package(&['P'], &[], &[]).unwrap();
+        let (id, _) = vm.intern(&['F', 'O', 'O'], pkg);
+
+        vm.collect();
+
+        assert!(vm.heap.syms.is_marked(id));
+    }
+
+    #[test]
+    fn uninterned_symbol_is_marked_only_when_rooted() {
+        let mut vm = Vm::new();
+        let held = vm.make_symbol(&['G']);
+        let unrooted = vm.make_symbol(&['H']);
+        vm.roots.push_value(Value::Symbol(held));
+
+        vm.collect();
+
+        assert!(vm.heap.syms.is_marked(held));
+        assert!(
+            !vm.heap.syms.is_marked(unrooted),
+            "uninterned で根にも無ければ未到達"
+        );
+    }
+
+    #[test]
+    fn value_held_by_a_rooted_symbol_is_transitively_marked() {
+        let mut vm = Vm::new();
+        let holder = vm.make_symbol(&['H', 'O', 'L', 'D']);
+        let payload = vm.cons(Value::Fixnum(7), Value::NIL);
+        vm.heap.symbol_mut(holder).value = Some(payload);
+        vm.roots.push_value(Value::Symbol(holder));
+
+        vm.collect();
+
+        let Value::Cons(payload_id) = payload else {
+            unreachable!()
+        };
+        assert!(
+            vm.heap.cons.is_marked(payload_id),
+            "シンボルの値セル越しに辿れるべき"
+        );
+    }
+}

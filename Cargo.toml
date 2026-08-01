@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["chiba-s-siki", "chiba-lisp"]
+members = ["chiba-s-siki", "chiba-lisp-core", "chiba-lisp"]
 # 比較用プロトタイプ（本体ではない）と退避先は workspace に含めない
 exclude = ["lexpr-viewer", "winnow-viewer", "_DELETE"]
 

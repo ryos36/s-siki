@@ -26,3 +26,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --workspace
+
+  test-gc-stress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 全安全点で全 GC + 検証を強制するモード。GC の根の登録漏れを
+      # 検出する唯一の手段なので、通常の test ジョブとは別に必ず回す。
+      - run: cargo test --workspace --features chiba-lisp-core/gc-stress

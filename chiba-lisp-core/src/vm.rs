@@ -1,0 +1,122 @@
+//! 処理系の状態全体。第1段階では値・ヒープ・GC・シンボル・パッケージだけを持つ。
+//! 環境・呼び出しフレーム・特殊形式のディスパッチ表は、評価器を作る段階で足す。
+
+use crate::gc::{GcPolicy, RootStack};
+use crate::heap::Heap;
+use crate::object::Object;
+use crate::package::{InternStatus, PackageId, PackageTable};
+use crate::symbol::SymbolCell;
+use crate::value::{SymId, Value};
+
+pub struct Vm {
+    pub heap: Heap,
+    pub packages: PackageTable,
+    pub roots: RootStack,
+    pub gc: GcPolicy,
+    pub gc_threshold: usize,
+    pub gensym_counter: u64,
+}
+
+impl Vm {
+    pub fn new() -> Vm {
+        let mut heap = Heap::new();
+        // NIL(SymId(0))・T(SymId(1)) は値表現の公理（Value::NIL / Value::T が
+        // 前提にしている）なので、パッケージへの登録（boot::make_vm が行う）
+        // を待たず、Vm を作った時点で必ず実体を確保しておく。
+        let nil = alloc_self_evaluating(&mut heap, "NIL");
+        debug_assert_eq!(nil, SymId::NIL, "NIL は必ず最初に確保される");
+        let t = alloc_self_evaluating(&mut heap, "T");
+        debug_assert_eq!(t, SymId::T, "T は必ず2番目に確保される");
+
+        Vm {
+            heap,
+            packages: PackageTable::new(),
+            roots: RootStack::default(),
+            gc: GcPolicy::Off,
+            gc_threshold: 4096,
+            gensym_counter: 0,
+        }
+    }
+
+    /// 安全点その1（Alloc）を通してから cons する。
+    pub fn cons(&mut self, car: Value, cdr: Value) -> Value {
+        self.safepoint(crate::gc::SafePoint::Alloc);
+        Value::Cons(self.heap.alloc_cons(car, cdr))
+    }
+
+    pub fn alloc_object(&mut self, o: Object) -> Value {
+        self.safepoint(crate::gc::SafePoint::Alloc);
+        Value::Object(self.heap.alloc_object(o))
+    }
+
+    // ---- インターン ----
+
+    /// intern。無ければ作る。第2要素は「作る前の」状態。
+    pub fn intern(&mut self, name: &[char], pkg: PackageId) -> (SymId, InternStatus) {
+        crate::package::intern(&mut self.packages, &mut self.heap.syms, name, pkg)
+    }
+
+    /// `&str` 用の薄いラッパ（ブートや Rust 側からの呼び出し用。大文字化はしない）。
+    pub fn intern_str(&mut self, name: &str, pkg: PackageId) -> SymId {
+        let chars: Vec<char> = name.chars().collect();
+        self.intern(&chars, pkg).0
+    }
+
+    /// find-symbol。inherited まで含めて探す。作らない。
+    pub fn find_symbol(&self, name: &[char], pkg: PackageId) -> (Option<SymId>, InternStatus) {
+        crate::package::find_symbol(&self.packages, name, pkg)
+    }
+
+    /// make-symbol。uninterned シンボルを作る。
+    pub fn make_symbol(&mut self, name: &[char]) -> SymId {
+        self.heap.syms.make_symbol(name)
+    }
+
+    /// gensym。接頭辞と採番カウンタから名前を作った uninterned シンボル。
+    pub fn gensym(&mut self, prefix: &str) -> SymId {
+        self.gensym_counter += 1;
+        let mut name: Vec<char> = prefix.chars().collect();
+        name.extend(self.gensym_counter.to_string().chars());
+        self.heap.syms.make_symbol(&name)
+    }
+}
+
+impl Default for Vm {
+    fn default() -> Vm {
+        Vm::new()
+    }
+}
+
+/// package = None の自己評価定数シンボルを確保する（NIL・T の構築専用）。
+fn alloc_self_evaluating(heap: &mut Heap, name: &str) -> SymId {
+    let name: Vec<char> = name.chars().collect();
+    let id = heap.alloc_symbol(SymbolCell::new(&name, None));
+    let cell = heap.symbol_mut(id);
+    cell.constant = true;
+    cell.value = Some(Value::Symbol(id));
+    id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cons_allocates_and_is_readable() {
+        let mut vm = Vm::new();
+        let v = vm.cons(Value::Fixnum(1), Value::NIL);
+        let Value::Cons(id) = v else {
+            panic!("cons のはず")
+        };
+        assert!(matches!(vm.heap.car(id), Value::Fixnum(1)));
+    }
+
+    #[test]
+    fn gensym_produces_distinct_uninterned_symbols() {
+        let mut vm = Vm::new();
+        let a = vm.gensym("G");
+        let b = vm.gensym("G");
+        assert_ne!(a, b);
+        assert!(vm.heap.symbol(a).package.is_none(), "gensym は uninterned");
+    }
+}

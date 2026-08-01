@@ -1,0 +1,11 @@
+[package]
+name = "chiba-lisp-core"
+version = "0.1.0"
+edition.workspace = true
+
+# ランタイム中核（値・ヒープ・GC・シンボル・パッケージ）。lib のみ。
+[dependencies]
+
+[features]
+# 全安全点で強制GC + 検証を行う。cargo test --features gc-stress で有効化。
+gc-stress = []
