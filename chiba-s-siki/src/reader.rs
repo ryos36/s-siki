@@ -24,7 +24,9 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
     // 空白と `;` 行コメントを読み飛ばす padding。
     let pad = choice((
         any().filter(|c: &char| c.is_whitespace()).ignored(),
-        just(';').then(none_of("\n").repeated().to_slice()).ignored(),
+        just(';')
+            .then(none_of("\n").repeated().to_slice())
+            .ignored(),
     ))
     .repeated()
     .ignored();
@@ -182,20 +184,17 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
 
         // --- リスト（dotted pair 対応、`()` は nil） ---
         let items = value.clone().repeated().collect::<Vec<_>>();
-        let tail = just('.').padded_by(pad.clone()).ignore_then(value.clone());
+        let tail = just('.').padded_by(pad).ignore_then(value.clone());
         let list = items
             .then(tail.or_not())
-            .delimited_by(
-                just('(').padded_by(pad.clone()),
-                just(')').padded_by(pad.clone()),
-            )
+            .delimited_by(just('(').padded_by(pad), just(')').padded_by(pad))
             .map(|(items, tail): (Vec<Sexp>, Option<Sexp>)| match tail {
                 Some(t) => Sexp::Dotted(items, Box::new(t)),
                 None if items.is_empty() => Sexp::Nil,
                 None => Sexp::List(items),
             });
 
-        choice((list, atom)).padded_by(pad.clone())
+        choice((list, atom)).padded_by(pad)
     })
     .then_ignore(end())
 }
@@ -207,7 +206,10 @@ mod tests {
 
     /// パースして Sexp を取り出す（失敗なら panic）。
     fn parse(s: &str) -> Sexp {
-        super::parser().parse(s).into_result().expect("should parse")
+        super::parser()
+            .parse(s)
+            .into_result()
+            .expect("should parse")
     }
 
     /// パースが失敗するか。
@@ -222,6 +224,8 @@ mod tests {
     // ---- OK 系: 正しく読めること ----
 
     #[test]
+    // -3.14 は円周率の近似ではなく単なる任意の浮動小数のテスト値。
+    #[allow(clippy::approx_constant)]
     fn atoms() {
         assert_eq!(parse("42"), Sexp::Int(42));
         assert_eq!(parse("-7"), Sexp::Int(-7));
@@ -241,7 +245,10 @@ mod tests {
 
     #[test]
     fn string_escapes() {
-        assert_eq!(parse(r#""a\nb\"c\\d""#), Sexp::Str("a\nb\"c\\d".to_string()));
+        assert_eq!(
+            parse(r#""a\nb\"c\\d""#),
+            Sexp::Str("a\nb\"c\\d".to_string())
+        );
     }
 
     #[test]
@@ -403,7 +410,10 @@ mod tests {
     #[test]
     fn line_comments_ignored() {
         assert_eq!(parse("; comment\n42"), Sexp::Int(42));
-        assert_eq!(parse("(1 ; x\n 2)"), Sexp::List(vec![Sexp::Int(1), Sexp::Int(2)]));
+        assert_eq!(
+            parse("(1 ; x\n 2)"),
+            Sexp::List(vec![Sexp::Int(1), Sexp::Int(2)])
+        );
     }
 
     // ---- NG 系: Scheme 固有構文はエラーになること ----

@@ -49,7 +49,10 @@ fn error_to_sexp(e: &Rich<'_, char>) -> Sexp {
     Sexp::List(vec![
         Sexp::Keyword("error".to_string()),
         Sexp::Keyword("span".to_string()),
-        Sexp::List(vec![Sexp::Int(span.start as i64), Sexp::Int(span.end as i64)]),
+        Sexp::List(vec![
+            Sexp::Int(span.start as i64),
+            Sexp::Int(span.end as i64),
+        ]),
         Sexp::Keyword("found".to_string()),
         found,
         Sexp::Keyword("expected".to_string()),
