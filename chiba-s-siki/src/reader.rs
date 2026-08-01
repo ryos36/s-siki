@@ -1,67 +1,416 @@
 //! reader: 文字列を [`Sexp`] に変換する。
 //!
-//! 方針:
-//! - Common Lisp 風。`:keyword` に対応。
-//! - Scheme 固有の `#`（`#t` `#f` `#nil` 等）は **受け付けない**（Common Lisp に存在しないため）。
-//!   `#` 全体を禁じるのではなく、許す `#` を明示的に列挙する方針。
-//! - Common Lisp の基数記法 `#x`（16進）`#b`（2進）`#o`（8進）`#nr`（n 進、例 `#16rFF`）に対応する。
-//! - `nil` ≡ `()` ≡ 偽（厳密 Common Lisp セマンティクス）。どちらも [`Sexp::Nil`] に統一する。
-//! - 数値は 10 進に加え `0x`/`0b`/`0o`（C 風）と `#x`/`#b`/`#o`/`#nr`（Common Lisp 風）に対応。いずれも [`Sexp::Int`] に格納する。
+//! ANSI Common Lisp のリーダは「トークンを集める」「集めたトークン全体を
+//! 解釈する」の2段構えになっている（CLHS 2.2 / 2.3）。この実装も同じ構造を
+//! 取る: リスト・文字列・`#` から始まるディスパッチ構文（基数リテラル・
+//! ベクタ・文字リテラルなど）は chumsky の構造的なパーサで読み、それ以外
+//! （シンボル・数値・キーワード・パッケージ修飾シンボル）はまず1つの
+//! トークンとして文字を集めてから、その中身を解釈する
+//! （[`token`] と [`interpret_token`]）。
+//!
+//! 大文字小文字変換・C 風基数リテラルの可否・ベクタ/文字/逆引用符の可否は
+//! [`ReaderConfig`] で切り替えられる。既定（[`ReaderConfig::ansi`]）は
+//! ANSI Common Lisp 準拠寄り。vsm-linker のような設定ファイル読み取り用途
+//! には [`ReaderConfig::tools`] を使う。
 
 use chumsky::prelude::*;
 
 use crate::ast::Sexp;
+use crate::config::{ReaderConfig, ReadtableCase};
 
-/// シンボル構成文字。`#` `:` `(` `)` `"` `;` 空白は含めない。
-/// `.` は含める（`:0.1` のようなバージョン番号keyword等のため）。
-/// 単独の `.`（dotted pair の区切り）とは `symbol` 側で区別する。
-fn is_sym_char(c: char) -> bool {
-    c.is_alphanumeric() || "+-*/=<>!?_&%$@~^.".contains(c)
+// ============================================================
+// トークン蓄積（CLHS 2.2 相当）
+// ============================================================
+
+/// トークン中の1文字と、エスケープ経由で得られたかどうか。
+/// エスケープされた文字は大文字小文字変換の対象にならず、`.` `:` `#` などの
+/// 構造的な意味も失う（例: `\:` はただの `:` という文字になる）。
+#[derive(Clone, Copy)]
+struct TokenChar {
+    ch: char,
+    escaped: bool,
 }
 
-/// 文字列を 1 つの S式として読むパーサ。末尾まで消費する。
+/// トークンを終わらせる文字（空白と終端マクロ文字）。
+fn is_terminator(c: char) -> bool {
+    c.is_whitespace() || "()\";'`,".contains(c)
+}
+
+/// トークンの構成文字として許す文字（先頭以外）。終端文字と `\` `|` を除く
+/// 任意の文字。`#` はここでは普通の構成文字として扱う。
+/// トークン先頭でだけディスパッチマクロとして特別扱いされ、途中に現れれば
+/// ただの文字になる（`a#x1` が1つのシンボルになるのはこのため）。
+/// `:` も構成文字として集め、パッケージ修飾子としての意味は集め終えた後の
+/// 解釈段階（[`interpret_token`]）で扱う。
+fn is_token_char(c: char) -> bool {
+    !is_terminator(c) && c != '\\' && c != '|'
+}
+
+/// トークン先頭の1文字として許す文字。無エスケープの `#` は先頭では常に
+/// ディスパッチマクロとして先に試されるため、ここから除く。これにより
+/// `#z` のような未知のディスパッチは symbol へフォールバックせず、
+/// 確実にエラーになる。
+fn is_token_start_char(c: char) -> bool {
+    is_token_char(c) && c != '#'
+}
+
+/// トークンの断片1つ（複数エスケープ `|...|` の中身・単一エスケープ `\x`・
+/// 普通の文字のいずれか）を読む。
+fn fragment<'a>(
+    first: bool,
+) -> impl Parser<'a, &'a str, Vec<TokenChar>, extra::Err<Rich<'a, char>>> + Clone {
+    let single_escape = just('\\').ignore_then(any()).map(|c| {
+        vec![TokenChar {
+            ch: c,
+            escaped: true,
+        }]
+    });
+
+    let multiple_escape_char =
+        choice((just('\\').ignore_then(any()), none_of("|"))).map(|c| TokenChar {
+            ch: c,
+            escaped: true,
+        });
+    let multiple_escape = multiple_escape_char
+        .repeated()
+        .collect::<Vec<_>>()
+        .delimited_by(just('|'), just('|'));
+
+    let plain = any()
+        .filter(move |c: &char| {
+            if first {
+                is_token_start_char(*c)
+            } else {
+                is_token_char(*c)
+            }
+        })
+        .map(|c| {
+            vec![TokenChar {
+                ch: c,
+                escaped: false,
+            }]
+        });
+
+    choice((multiple_escape, single_escape, plain))
+}
+
+/// 1つのトークンを読む。少なくとも1つの断片（空の `||` でもよい）が要る。
+fn token<'a>() -> impl Parser<'a, &'a str, Vec<TokenChar>, extra::Err<Rich<'a, char>>> + Clone {
+    fragment(true)
+        .then(fragment(false).repeated().collect::<Vec<Vec<TokenChar>>>())
+        .map(|(first, rest)| {
+            let mut v = first;
+            for r in rest {
+                v.extend(r);
+            }
+            v
+        })
+}
+
+// ============================================================
+// トークン解釈（CLHS 2.3 相当）
+// ============================================================
+
+/// トークンの解釈。数か、パッケージ修飾シンボル/キーワードか、
+/// 普通のシンボルかを判定する。
+fn interpret_token(
+    raw: &[TokenChar],
+    cfg: ReaderConfig,
+    span: SimpleSpan,
+) -> Result<Sexp, Rich<'static, char>> {
+    // 単独の "." は consing dot 用の予約トークン。symbol にはしない
+    // (list 側の tail パーサに処理を譲る)。
+    if raw.len() == 1 && !raw[0].escaped && raw[0].ch == '.' {
+        return Err(Rich::custom(span, "単独の . は symbol ではない"));
+    }
+    // 2個以上のドットだけのトークンは無効（consing dot 以外にドットだけの
+    // トークンは意味を持たない。CLHS 2.3.3）。
+    if raw.len() >= 2 && raw.iter().all(|tc| !tc.escaped && tc.ch == '.') {
+        return Err(Rich::custom(span, "ドットだけのトークンは無効"));
+    }
+
+    let has_escape = raw.iter().any(|tc| tc.escaped);
+
+    let colon_positions: Vec<usize> = raw
+        .iter()
+        .enumerate()
+        .filter(|(_, tc)| !tc.escaped && tc.ch == ':')
+        .map(|(i, _)| i)
+        .collect();
+    if !colon_positions.is_empty() {
+        return interpret_qualified(raw, &colon_positions, cfg, span);
+    }
+
+    if !has_escape {
+        let literal: String = raw.iter().map(|tc| tc.ch).collect();
+        if cfg.c_radix {
+            if let Some(sexp) = try_c_radix(&literal) {
+                return Ok(sexp);
+            }
+        }
+        if let Some(sexp) = try_number(&literal) {
+            return Ok(sexp);
+        }
+        if is_nil_name(&literal) {
+            return Ok(Sexp::Nil);
+        }
+    }
+
+    Ok(Sexp::Symbol(apply_case(raw, cfg)))
+}
+
+/// パッケージ修飾子（無エスケープの `:` の並び）を含むトークンの解釈。
+/// `:foo` はキーワード、`pkg:foo` は外部アクセス、`pkg::foo` は内部アクセス。
+/// マーカが2箇所以上に分かれている・3個以上連続している・パッケージ名や
+/// シンボル名が要るのに空、はいずれもエラーにする。
+fn interpret_qualified(
+    raw: &[TokenChar],
+    colon_positions: &[usize],
+    cfg: ReaderConfig,
+    span: SimpleSpan,
+) -> Result<Sexp, Rich<'static, char>> {
+    let first = colon_positions[0];
+    let last = *colon_positions.last().expect("colon_positions は空でない");
+    let count = colon_positions.len();
+    let contiguous = colon_positions.windows(2).all(|w| w[1] == w[0] + 1);
+    if !contiguous || count > 2 {
+        return Err(Rich::custom(span, "コロンの並びが不正"));
+    }
+
+    let before = &raw[..first];
+    let after = &raw[last + 1..];
+
+    if before.is_empty() {
+        if count != 1 {
+            return Err(Rich::custom(span, "パッケージ名が空の :: は無効"));
+        }
+        if after.is_empty() {
+            return Err(Rich::custom(span, "空の keyword は無効"));
+        }
+        return Ok(Sexp::Keyword(apply_case(after, cfg)));
+    }
+    if after.is_empty() {
+        return Err(Rich::custom(span, "コロンの後にシンボル名が無い"));
+    }
+    Ok(Sexp::Qualified {
+        package: apply_case(before, cfg),
+        name: apply_case(after, cfg),
+        internal: count == 2,
+    })
+}
+
+/// トークンの大文字小文字変換。エスケープされた文字は変換しない。
+/// `Invert` はトークン全体（無エスケープの文字だけ）を見て、全て同じ
+/// 大文字/小文字なら反転し、混在していれば変換しない（readtable-case の
+/// 仕様通り。1文字ずつ独立に反転するわけではない）。
+fn apply_case(raw: &[TokenChar], cfg: ReaderConfig) -> String {
+    let effective = match cfg.case {
+        ReadtableCase::Invert => {
+            let mut has_upper = false;
+            let mut has_lower = false;
+            for tc in raw {
+                if tc.escaped {
+                    continue;
+                }
+                has_upper |= tc.ch.is_uppercase();
+                has_lower |= tc.ch.is_lowercase();
+            }
+            if has_upper && !has_lower {
+                ReadtableCase::Downcase
+            } else if has_lower && !has_upper {
+                ReadtableCase::Upcase
+            } else {
+                ReadtableCase::Preserve
+            }
+        }
+        other => other,
+    };
+    raw.iter()
+        .map(|tc| {
+            if tc.escaped {
+                tc.ch
+            } else {
+                match effective {
+                    ReadtableCase::Upcase => tc.ch.to_uppercase().next().unwrap_or(tc.ch),
+                    ReadtableCase::Downcase => tc.ch.to_lowercase().next().unwrap_or(tc.ch),
+                    ReadtableCase::Preserve | ReadtableCase::Invert => tc.ch,
+                }
+            }
+        })
+        .collect()
+}
+
+/// "nil" と大小無視で一致するか（`Sexp::Nil` に正規化する判定）。
+fn is_nil_name(s: &str) -> bool {
+    s.eq_ignore_ascii_case("nil")
+}
+
+/// 10進の整数・浮動小数として解釈できるか試す。トークン全体を数として
+/// 消費しきれなければ None（呼び出し側はシンボルへフォールバックする）。
+/// 整数末尾の "." （例 "5."）は10進を明示する記法として受理し、
+/// 整数部が空でも小数部があれば浮動小数として受理する（例 ".5"）。
+fn try_number(s: &str) -> Option<Sexp> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    let negative = match chars.first() {
+        Some('-') => {
+            i += 1;
+            true
+        }
+        Some('+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+
+    let int_start = i;
+    while i < chars.len() && chars[i].is_ascii_digit() {
+        i += 1;
+    }
+    let int_digits = i - int_start;
+
+    let mut frac_digits = 0;
+    if i < chars.len() && chars[i] == '.' {
+        i += 1;
+        let frac_start = i;
+        while i < chars.len() && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+        frac_digits = i - frac_start;
+    }
+
+    let mut has_exp = false;
+    if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
+        let save = i;
+        i += 1;
+        if i < chars.len() && (chars[i] == '+' || chars[i] == '-') {
+            i += 1;
+        }
+        let exp_start = i;
+        while i < chars.len() && chars[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i > exp_start {
+            has_exp = true;
+        } else {
+            i = save;
+        }
+    }
+
+    if i != chars.len() || (int_digits == 0 && frac_digits == 0) {
+        return None;
+    }
+
+    if frac_digits > 0 || has_exp {
+        s.parse::<f64>().ok().map(Sexp::Float)
+    } else if int_digits > 0 {
+        // 整数。末尾の "." は10進を明示する記法として許すが値には関係しない。
+        let digits: String = chars[int_start..int_start + int_digits].iter().collect();
+        digits
+            .parse::<i64>()
+            .ok()
+            .map(|v| Sexp::Int(if negative { -v } else { v }))
+    } else {
+        None
+    }
+}
+
+/// C 風の基数リテラル `0x`/`0b`/`0o`（`ReaderConfig::c_radix` が有効なときだけ試す）。
+fn try_c_radix(s: &str) -> Option<Sexp> {
+    let (negative, rest) = match s.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, s),
+    };
+    let (radix, digits) = if let Some(d) = rest.strip_prefix("0x") {
+        (16, d)
+    } else if let Some(d) = rest.strip_prefix("0b") {
+        (2, d)
+    } else if let Some(d) = rest.strip_prefix("0o") {
+        (8, d)
+    } else {
+        return None;
+    };
+    if digits.is_empty() {
+        return None;
+    }
+    let v = i64::from_str_radix(digits, radix).ok()?;
+    Some(Sexp::Int(if negative { -v } else { v }))
+}
+
+/// `#\` に続く文字列を文字名として解釈する（複数文字のときだけ使う。
+/// 1文字だけならその文字をそのまま使うので、ここには来ない）。
+fn interpret_char_name(name: &str) -> Result<char, String> {
+    match name.to_uppercase().as_str() {
+        "SPACE" => Ok(' '),
+        "NEWLINE" | "LINEFEED" => Ok('\n'),
+        "TAB" => Ok('\t'),
+        "RETURN" => Ok('\r'),
+        "BACKSPACE" => Ok('\u{8}'),
+        "PAGE" => Ok('\u{c}'),
+        "RUBOUT" | "DELETE" => Ok('\u{7f}'),
+        "NULL" => Ok('\0'),
+        _ => Err(format!("未知の文字名: {name}")),
+    }
+}
+
+// ============================================================
+// 構文（CLHS 2.4 相当）
+// ============================================================
+
+/// 文字列を1つの S式として読むパーサ（[`ReaderConfig::ansi`]）。末尾まで消費する。
 pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>> {
-    // 空白と `;` 行コメントを読み飛ばす padding。
+    parser_with(ReaderConfig::ansi())
+}
+
+/// 文字列を1つの S式として読むパーサ。設定を指定できる版。末尾まで消費する。
+pub fn parser_with<'a>(
+    cfg: ReaderConfig,
+) -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>> {
+    value_parser_with(cfg).then_ignore(end())
+}
+
+/// 複数フォームを順に読むパーサ（ファイル読み込み用）。空白・コメントで
+/// 区切られた0個以上のフォームを末尾まで読む。
+pub fn forms_parser_with<'a>(
+    cfg: ReaderConfig,
+) -> impl Parser<'a, &'a str, Vec<Sexp>, extra::Err<Rich<'a, char>>> {
+    value_parser_with(cfg)
+        .repeated()
+        .collect::<Vec<Sexp>>()
+        .then_ignore(end())
+}
+
+/// 値（1フォーム）を読むパーサそのもの。前後の空白・コメントも消費するが、
+/// 入力の終端は要求しない（`parser_with`/`forms_parser_with` が要求する）。
+fn value_parser_with<'a>(
+    cfg: ReaderConfig,
+) -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>> {
+    // 空白・`;` 行コメント・`#|...|#` ブロックコメント（入れ子可）を読み飛ばす padding。
+    let block_comment = recursive(|block_comment| {
+        just("#|")
+            .ignore_then(
+                choice((
+                    block_comment.ignored(),
+                    just("|#").not().rewind().ignore_then(any().ignored()),
+                ))
+                .repeated(),
+            )
+            .then_ignore(just("|#"))
+    });
     let pad = choice((
         any().filter(|c: &char| c.is_whitespace()).ignored(),
         just(';')
             .then(none_of("\n").repeated().to_slice())
             .ignored(),
+        block_comment.ignored(),
     ))
     .repeated()
     .ignored();
 
     recursive(|value| {
-        // --- 基数リテラル: 0x（16進）/ 0b（2進）/ 0o（8進） ---
-        // 10 進より先に試す。先頭の `-` 符号も許す（例: -0xFF）。
-        // 値はいずれも Sexp::Int に格納する（出力時は 10 進になる）。
-        let hex = just('-')
-            .or_not()
-            .then_ignore(just("0x"))
-            .then(text::digits(16).at_least(1).to_slice())
-            .map(|(sign, digits): (Option<char>, &str)| {
-                let v = i64::from_str_radix(digits, 16).unwrap();
-                Sexp::Int(if sign.is_some() { -v } else { v })
-            });
-        let bin = just('-')
-            .or_not()
-            .then_ignore(just("0b"))
-            .then(text::digits(2).at_least(1).to_slice())
-            .map(|(sign, digits): (Option<char>, &str)| {
-                let v = i64::from_str_radix(digits, 2).unwrap();
-                Sexp::Int(if sign.is_some() { -v } else { v })
-            });
-        let oct = just('-')
-            .or_not()
-            .then_ignore(just("0o"))
-            .then(text::digits(8).at_least(1).to_slice())
-            .map(|(sign, digits): (Option<char>, &str)| {
-                let v = i64::from_str_radix(digits, 8).unwrap();
-                Sexp::Int(if sign.is_some() { -v } else { v })
-            });
-
-        // Common Lisp の `#` 基数記法: #x（16進）/ #b（2進）/ #o（8進）。
-        // #X #B #O も可。符号は接頭辞の後（例: #x-FF）。
+        // --- Common Lisp の `#` 基数記法: #x（16進）/ #b（2進）/ #o（8進）。
+        // #X #B #O も可。符号は接頭辞の後（例: #x-FF）。常に有効（ANSI 標準）。
         let cl_hex = just('#')
             .ignore_then(one_of("xX"))
             .ignore_then(one_of("+-").or_not())
@@ -86,8 +435,7 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
                 let v = i64::from_str_radix(digits, 8).unwrap();
                 Sexp::Int(if sign == Some('-') { -v } else { v })
             });
-
-        // Common Lisp の #nr（n 進）。n は 10 進で 2〜36 の基数、r/R の後に符号・桁が続く
+        // #nr（n 進）。n は 10 進で 2〜36 の基数、r/R の後に符号・桁が続く
         // （例: #16rFF、#2r1010、#3r-21）。
         let cl_radix_n = just('#')
             .ignore_then(text::digits(10).at_least(1).to_slice())
@@ -113,23 +461,100 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
                 },
             );
 
-        // --- 数値: 整数 / 浮動小数（10 進） ---
-        let frac = just('.').then(text::digits(10).to_slice());
-        let exp = one_of("eE")
-            .then(one_of("+-").or_not())
-            .then(text::digits(10).to_slice());
-        let number = just('-')
-            .or_not()
-            .then(text::int(10))
-            .then(frac.or_not())
-            .then(exp.or_not())
-            .to_slice()
-            .map(|s: &str| {
-                if s.contains('.') || s.contains('e') || s.contains('E') {
-                    Sexp::Float(s.parse().unwrap())
-                } else {
-                    Sexp::Int(s.parse().unwrap())
+        // --- #' function 糖衣（常に有効。ANSI 標準）。 ---
+        let hash_function = just("#'")
+            .ignore_then(value.clone())
+            .map(|v| Sexp::List(vec![Sexp::Symbol("FUNCTION".to_string()), v]));
+
+        // --- #:foo uninterned シンボル。 ---
+        let hash_uninterned = just("#:")
+            .ignore_then(token())
+            .map(move |raw| Sexp::Uninterned(apply_case(&raw, cfg)));
+
+        // --- #( ベクタ。cfg.vectors が無効なら常にエラー。 ---
+        let hash_vector = value
+            .clone()
+            .repeated()
+            .collect::<Vec<Sexp>>()
+            .delimited_by(
+                just("#(").padded_by(pad.clone()),
+                just(')').padded_by(pad.clone()),
+            )
+            .try_map(move |items, span| {
+                if !cfg.vectors {
+                    return Err(Rich::custom(span, "ベクタは無効化されています"));
                 }
+                Ok(Sexp::Vector(items))
+            });
+
+        // --- #\ 文字。cfg.characters が無効なら常にエラー。
+        // 先頭の1文字は終端文字であっても構わずそのまま読む（#\( #\) #\Space 等）。
+        // 2文字目以降は通常のトークン構成文字が続く限り読み、複数文字なら
+        // 文字名として解釈する。 ---
+        let hash_char = just("#\\")
+            .ignore_then(any())
+            .then(
+                any()
+                    .filter(|c: &char| is_token_char(*c))
+                    .repeated()
+                    .collect::<String>(),
+            )
+            .try_map(move |(first, rest), span| {
+                if !cfg.characters {
+                    return Err(Rich::custom(span, "文字リテラルは無効化されています"));
+                }
+                if rest.is_empty() {
+                    return Ok(Sexp::Char(first));
+                }
+                let mut name = String::new();
+                name.push(first);
+                name.push_str(&rest);
+                interpret_char_name(&name)
+                    .map(Sexp::Char)
+                    .map_err(|e| Rich::custom(span, e))
+            });
+
+        let hash_dispatch = choice((
+            cl_radix_n,
+            cl_hex,
+            cl_bin,
+            cl_oct,
+            hash_function,
+            hash_uninterned,
+            hash_vector,
+            hash_char,
+        ));
+
+        // --- ' quote 糖衣。 (quote x) へ展開。 ---
+        let quote_sugar = just('\'')
+            .ignore_then(value.clone())
+            .map(|v| Sexp::List(vec![Sexp::Symbol("QUOTE".to_string()), v]));
+
+        // --- ` , ,@ 逆引用符。cfg.backquote が無効なら常にエラー。
+        // 展開結果は ANSI で実装依存なので、構文をそのまま Sexp に残す。 ---
+        let backquote_sugar = just('`')
+            .ignore_then(value.clone())
+            .try_map(move |v, span| {
+                if !cfg.backquote {
+                    return Err(Rich::custom(span, "逆引用符は無効化されています"));
+                }
+                Ok(Sexp::Backquote(Box::new(v)))
+            });
+        let comma_at_sugar = just(",@")
+            .ignore_then(value.clone())
+            .try_map(move |v, span| {
+                if !cfg.backquote {
+                    return Err(Rich::custom(span, "逆引用符は無効化されています"));
+                }
+                Ok(Sexp::CommaAt(Box::new(v)))
+            });
+        let comma_sugar = just(',')
+            .ignore_then(value.clone())
+            .try_map(move |v, span| {
+                if !cfg.backquote {
+                    return Err(Rich::custom(span, "逆引用符は無効化されています"));
+                }
+                Ok(Sexp::Comma(Box::new(v)))
             });
 
         // --- 文字列 ---
@@ -147,64 +572,68 @@ pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>
             .delimited_by(just('"'), just('"'))
             .map(Sexp::Str);
 
-        // --- キーワード :foo ---
-        let keyword = just(':')
-            .ignore_then(
-                any()
-                    .filter(|c: &char| is_sym_char(*c))
-                    .repeated()
-                    .at_least(1)
-                    .to_slice(),
-            )
-            .map(|s: &str| Sexp::Keyword(s.to_string()));
+        // --- トークン（シンボル・数値・キーワード・パッケージ修飾シンボル）。 ---
+        let token_atom = token().try_map(move |raw, span| interpret_token(&raw, cfg, span));
 
-        // --- シンボル（nil だけ特別扱い） ---
-        // 単独の "." は dotted pair の区切りなので symbol としては受理しない
-        // (list 側の tail パーサに処理を譲る)。
-        let symbol = any()
-            .filter(|c: &char| is_sym_char(*c))
-            .repeated()
-            .at_least(1)
-            .to_slice()
-            .try_map(|s: &str, span| {
-                if s == "." {
-                    Err(Rich::custom(span, "単独の . は symbol ではない"))
-                } else if s == "nil" {
-                    Ok(Sexp::Nil)
-                } else {
-                    Ok(Sexp::Symbol(s.to_string()))
-                }
-            });
-
-        // 数値を先に試す（数字始まりは数値として読む）。
-        // 基数リテラル(0x/0b/0o/#x/#b/#o/#nr)は 10 進 number より前に置く。
         let atom = choice((
-            cl_radix_n, hex, bin, oct, cl_hex, cl_bin, cl_oct, number, string, keyword, symbol,
+            hash_dispatch,
+            comma_at_sugar,
+            comma_sugar,
+            backquote_sugar,
+            quote_sugar,
+            string,
+            token_atom,
         ));
 
         // --- リスト（dotted pair 対応、`()` は nil） ---
         let items = value.clone().repeated().collect::<Vec<_>>();
-        let tail = just('.').padded_by(pad).ignore_then(value.clone());
+        let tail = just('.').padded_by(pad.clone()).ignore_then(value.clone());
         let list = items
             .then(tail.or_not())
-            .delimited_by(just('(').padded_by(pad), just(')').padded_by(pad))
-            .map(|(items, tail): (Vec<Sexp>, Option<Sexp>)| match tail {
-                Some(t) => Sexp::Dotted(items, Box::new(t)),
-                None if items.is_empty() => Sexp::Nil,
-                None => Sexp::List(items),
-            });
+            .delimited_by(
+                just('(').padded_by(pad.clone()),
+                just(')').padded_by(pad.clone()),
+            )
+            .try_map(|(items, tail): (Vec<Sexp>, Option<Sexp>), span| make_list(items, tail, span));
 
         choice((list, atom)).padded_by(pad)
     })
-    .then_ignore(end())
+}
+
+/// dotted tail を正規化してリストを組み立てる。
+/// `(a . nil)` は `(a)` と、`(a . (b c))` は `(a b c)` と同一になる。
+/// `(. b)`（car が無いのに dot がある）はエラーにする。
+fn make_list(
+    items: Vec<Sexp>,
+    tail: Option<Sexp>,
+    span: SimpleSpan,
+) -> Result<Sexp, Rich<'static, char>> {
+    match tail {
+        None if items.is_empty() => Ok(Sexp::Nil),
+        None => Ok(Sexp::List(items)),
+        Some(_) if items.is_empty() => Err(Rich::custom(span, "car の無い dotted pair は無効")),
+        Some(Sexp::Nil) => Ok(Sexp::List(items)),
+        Some(Sexp::List(rest)) => {
+            let mut v = items;
+            v.extend(rest);
+            Ok(Sexp::List(v))
+        }
+        Some(Sexp::Dotted(rest, t)) => {
+            let mut v = items;
+            v.extend(rest);
+            Ok(Sexp::Dotted(v, t))
+        }
+        Some(t) => Ok(Sexp::Dotted(items, Box::new(t))),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::ast::Sexp;
+    use crate::config::{ReaderConfig, ReadtableCase};
     use chumsky::Parser;
 
-    /// パースして Sexp を取り出す（失敗なら panic）。
+    /// ANSI 設定でパースして Sexp を取り出す（失敗なら panic）。
     fn parse(s: &str) -> Sexp {
         super::parser()
             .parse(s)
@@ -212,7 +641,15 @@ mod tests {
             .expect("should parse")
     }
 
-    /// パースが失敗するか。
+    /// 指定した設定でパースして Sexp を取り出す（失敗なら panic）。
+    fn parse_with(s: &str, cfg: ReaderConfig) -> Sexp {
+        super::parser_with(cfg)
+            .parse(s)
+            .into_result()
+            .expect("should parse")
+    }
+
+    /// ANSI 設定でパースが失敗するか。
     fn is_err(s: &str) -> bool {
         super::parser().parse(s).into_result().is_err()
     }
@@ -231,15 +668,17 @@ mod tests {
         assert_eq!(parse("-7"), Sexp::Int(-7));
         assert_eq!(parse("0.75"), Sexp::Float(0.75));
         assert_eq!(parse("-3.14"), Sexp::Float(-3.14));
-        assert_eq!(parse("foo"), sym("foo"));
-        assert_eq!(parse("t"), sym("t")); // t は普通のシンボル
-        assert_eq!(parse(":kw"), Sexp::Keyword("kw".to_string()));
+        // 既定（ANSI）は readtable-case :upcase なので小文字は大文字になる。
+        assert_eq!(parse("foo"), sym("FOO"));
+        assert_eq!(parse("t"), sym("T")); // t は普通のシンボル
+        assert_eq!(parse(":kw"), Sexp::Keyword("KW".to_string()));
         assert_eq!(parse(r#""ab""#), Sexp::Str("ab".to_string()));
     }
 
     #[test]
     fn nil_and_empty_list_are_same() {
         assert_eq!(parse("nil"), Sexp::Nil);
+        assert_eq!(parse("NIL"), Sexp::Nil);
         assert_eq!(parse("()"), Sexp::Nil);
     }
 
@@ -253,15 +692,23 @@ mod tests {
 
     #[test]
     fn radix_c_style() {
-        assert_eq!(parse("0xFF"), Sexp::Int(255));
-        assert_eq!(parse("0b1010"), Sexp::Int(10));
-        assert_eq!(parse("0o17"), Sexp::Int(15));
-        assert_eq!(parse("-0x10"), Sexp::Int(-16));
-        assert_eq!(parse("-0o17"), Sexp::Int(-15));
+        // ANSI に無い記法なので c_radix を有効にした設定で試す。
+        let cfg = ReaderConfig {
+            c_radix: true,
+            ..ReaderConfig::ansi()
+        };
+        assert_eq!(parse_with("0xFF", cfg), Sexp::Int(255));
+        assert_eq!(parse_with("0b1010", cfg), Sexp::Int(10));
+        assert_eq!(parse_with("0o17", cfg), Sexp::Int(15));
+        assert_eq!(parse_with("-0x10", cfg), Sexp::Int(-16));
+        assert_eq!(parse_with("-0o17", cfg), Sexp::Int(-15));
+        // c_radix が無効（既定）なら symbol として読める。
+        assert_eq!(parse("0xFF"), sym("0XFF"));
     }
 
     #[test]
     fn radix_cl_style() {
+        // #x #b #o は C 風と違い ANSI 標準なので既定で常に使える。
         assert_eq!(parse("#xFF"), Sexp::Int(255));
         assert_eq!(parse("#X1f"), Sexp::Int(31));
         assert_eq!(parse("#x-10"), Sexp::Int(-16));
@@ -292,7 +739,7 @@ mod tests {
         );
         assert_eq!(
             parse("(a (b c))"),
-            Sexp::List(vec![sym("a"), Sexp::List(vec![sym("b"), sym("c")])])
+            Sexp::List(vec![sym("A"), Sexp::List(vec![sym("B"), sym("C")])])
         );
     }
 
@@ -303,7 +750,7 @@ mod tests {
         assert_eq!(
             parse("(:version :0.1)"),
             Sexp::List(vec![
-                Sexp::Keyword("version".to_string()),
+                Sexp::Keyword("VERSION".to_string()),
                 Sexp::Keyword("0.1".to_string()),
             ])
         );
@@ -313,21 +760,35 @@ mod tests {
     fn dotted_pairs() {
         assert_eq!(
             parse("(a . b)"),
-            Sexp::Dotted(vec![sym("a")], Box::new(sym("b")))
+            Sexp::Dotted(vec![sym("A")], Box::new(sym("B")))
         );
         assert_eq!(
             parse("(a b . c)"),
-            Sexp::Dotted(vec![sym("a"), sym("b")], Box::new(sym("c")))
+            Sexp::Dotted(vec![sym("A"), sym("B")], Box::new(sym("C")))
         );
+    }
+
+    #[test]
+    fn dotted_tail_is_normalized() {
+        // (a . nil) は (a) と、(a . (b c)) は (a b c) と同一になる。
+        // reader.rs:192-196（旧実装）にあった正規化漏れの修正。
+        assert_eq!(parse("(a . nil)"), parse("(a)"));
+        assert_eq!(parse("(a . (b c))"), parse("(a b c)"));
+    }
+
+    #[test]
+    fn dot_without_car_is_error() {
+        // car の無い dotted pair `(. b)` は無効。
+        assert!(is_err("(. b)"));
     }
 
     #[test]
     fn symbols_with_dot() {
         // Common Lisp では . はシンボル構成文字。単独の "." だけが
         // consing dot として特別扱いされる。
-        assert_eq!(parse("a.b"), sym("a.b"));
-        assert_eq!(parse("a."), sym("a."));
-        assert_eq!(parse(".a."), sym(".a."));
+        assert_eq!(parse("a.b"), sym("A.B"));
+        assert_eq!(parse("a."), sym("A."));
+        assert_eq!(parse(".a."), sym(".A."));
     }
 
     #[test]
@@ -338,22 +799,30 @@ mod tests {
     }
 
     #[test]
+    fn multiple_dots_only_token_is_error() {
+        // consing dot として特別なのは単独の "." だけ。2個以上のドットだけの
+        // トークンは Common Lisp では無効（CLHS 2.3.3）。
+        assert!(is_err(".."));
+        assert!(is_err("..."));
+    }
+
+    #[test]
     fn dot_needs_both_side_space_for_consing() {
         // consing dot として機能するのは "." が独立したトークンの場合のみ。
         // 片側にでも空白がなければシンボルの一部として飲み込まれる。
-        assert_eq!(parse("(a.b)"), Sexp::List(vec![sym("a.b")]));
-        assert_eq!(parse("(a .b)"), Sexp::List(vec![sym("a"), sym(".b")]));
-        assert_eq!(parse("(a. b)"), Sexp::List(vec![sym("a."), sym("b")]));
+        assert_eq!(parse("(a.b)"), Sexp::List(vec![sym("A.B")]));
+        assert_eq!(parse("(a .b)"), Sexp::List(vec![sym("A"), sym(".B")]));
+        assert_eq!(parse("(a. b)"), Sexp::List(vec![sym("A."), sym("B")]));
     }
 
     #[test]
     fn colon_prefixed_symbol_is_keyword() {
-        assert_eq!(parse(":a"), Sexp::Keyword("a".to_string()));
+        assert_eq!(parse(":a"), Sexp::Keyword("A".to_string()));
         assert_eq!(
             parse("(:a :b)"),
             Sexp::List(vec![
-                Sexp::Keyword("a".to_string()),
-                Sexp::Keyword("b".to_string())
+                Sexp::Keyword("A".to_string()),
+                Sexp::Keyword("B".to_string())
             ])
         );
     }
@@ -365,25 +834,41 @@ mod tests {
     }
 
     #[test]
-    fn colon_not_at_symbol_start_is_rejected_at_top_level() {
-        // : はシンボル構成文字に含まれないため、シンボル途中に現れると
-        // そこでトークンが終わり、続く : が余ってエラーになる
-        // (Common Lisp のパッケージ修飾子 package:symbol は未対応)。
-        assert!(is_err("a:b"));
-        assert!(is_err("a:"));
-        assert!(is_err("a::b"));
-        assert!(is_err("::a"));
+    fn colon_forms_package_qualified_symbol() {
+        // package:name（外部アクセス）と package::name（内部アクセス）。
+        // 以前はエラーになっていたが、トークン方式への組み替えで
+        // Common Lisp のパッケージ修飾子として正しく読めるようになった。
+        assert_eq!(
+            parse("a:b"),
+            Sexp::Qualified {
+                package: "A".to_string(),
+                name: "B".to_string(),
+                internal: false
+            }
+        );
+        assert_eq!(
+            parse("a::b"),
+            Sexp::Qualified {
+                package: "A".to_string(),
+                name: "B".to_string(),
+                internal: true
+            }
+        );
+        assert_eq!(
+            parse("(a:b)"),
+            Sexp::List(vec![Sexp::Qualified {
+                package: "A".to_string(),
+                name: "B".to_string(),
+                internal: false
+            }])
+        );
     }
 
     #[test]
-    fn colon_inside_list_silently_splits_into_two_atoms() {
-        // 既知の問題: list の中では区切りが無くても symbol と keyword に
-        // 分解されてしまう。Common Lisp のパッケージ修飾子構文としては
-        // 扱われず、意図しない2要素になる。
-        assert_eq!(
-            parse("(a:b)"),
-            Sexp::List(vec![sym("a"), Sexp::Keyword("b".to_string())])
-        );
+    fn malformed_qualifier_is_error() {
+        assert!(is_err("a:")); // コロンの後にシンボル名が無い
+        assert!(is_err("::a")); // パッケージ名が空の ::
+        assert!(is_err("a:b:c")); // コロンの並びが2箇所に分かれている
     }
 
     #[test]
@@ -393,18 +878,121 @@ mod tests {
     }
 
     #[test]
-    fn hash_not_a_valid_radix_prefix_is_rejected_at_top_level() {
-        assert!(is_err("a#b"));
-        assert!(is_err("a#x1"));
+    fn hash_mid_token_is_a_plain_symbol_char() {
+        // Common Lisp では # はトークン先頭以外では通常のシンボル構成文字。
+        // 以前は a、#、x1 の3トークンに分解される既知の問題があったが、
+        // トークン方式への組み替えで1つのシンボルとして読めるようになった。
+        assert_eq!(parse("a#b"), sym("A#B"));
+        assert_eq!(parse("a#x1"), sym("A#X1"));
+        assert_eq!(parse("(a#x1)"), Sexp::List(vec![sym("A#X1")]));
     }
 
     #[test]
-    fn hash_inside_list_silently_splits_into_two_atoms() {
-        // 既知の問題: Common Lisp では # はトークン先頭以外では通常の
-        // シンボル構成文字だが、本実装は # を一切シンボル文字に含めない
-        // ため、list の中で symbol と 基数リテラル に分解されてしまう。
-        // 本来は Symbol("a#x1") になるべき。
-        assert_eq!(parse("(a#x1)"), Sexp::List(vec![sym("a"), Sexp::Int(1)]));
+    fn uninterned_symbol() {
+        assert_eq!(parse("#:foo"), Sexp::Uninterned("FOO".to_string()));
+    }
+
+    #[test]
+    fn character_literals() {
+        assert_eq!(parse("#\\a"), Sexp::Char('a'));
+        // 1文字だけの場合は大文字小文字変換の対象にならない（#\a と #\A は別の文字）。
+        assert_eq!(parse("#\\A"), Sexp::Char('A'));
+        assert_eq!(parse("#\\Space"), Sexp::Char(' '));
+        assert_eq!(parse("#\\Newline"), Sexp::Char('\n'));
+        assert_eq!(parse("#\\Tab"), Sexp::Char('\t'));
+        // 終端文字扱いの `(` `)` `.` もそのまま1文字として読める。
+        assert_eq!(
+            parse("(#\\( #\\))"),
+            Sexp::List(vec![Sexp::Char('('), Sexp::Char(')')])
+        );
+    }
+
+    #[test]
+    fn vector_literal() {
+        assert_eq!(
+            parse("#(1 2 3)"),
+            Sexp::Vector(vec![Sexp::Int(1), Sexp::Int(2), Sexp::Int(3)])
+        );
+        assert_eq!(parse("#()"), Sexp::Vector(vec![]));
+    }
+
+    #[test]
+    fn quote_sugar_expands_to_quote_form() {
+        assert_eq!(parse("'foo"), Sexp::List(vec![sym("QUOTE"), sym("FOO")]));
+    }
+
+    #[test]
+    fn function_sugar_expands_to_function_form() {
+        assert_eq!(
+            parse("#'foo"),
+            Sexp::List(vec![sym("FUNCTION"), sym("FOO")])
+        );
+    }
+
+    #[test]
+    fn backquote_comma_syntax() {
+        assert_eq!(
+            parse("`(a ,b ,@c)"),
+            Sexp::Backquote(Box::new(Sexp::List(vec![
+                sym("A"),
+                Sexp::Comma(Box::new(sym("B"))),
+                Sexp::CommaAt(Box::new(sym("C"))),
+            ])))
+        );
+    }
+
+    #[test]
+    fn multiple_escape_preserves_case_and_allows_terminators() {
+        // |...| の中は大文字小文字変換されず、空白や括弧も普通の文字になる。
+        assert_eq!(parse("|foo bar|"), sym("foo bar"));
+        assert_eq!(parse("|FOO|"), sym("FOO"));
+    }
+
+    #[test]
+    fn single_escape_preserves_one_character() {
+        assert_eq!(parse("\\a"), sym("a"));
+    }
+
+    #[test]
+    fn block_comment_is_skipped_and_can_nest() {
+        assert_eq!(parse("#| comment |# 42"), Sexp::Int(42));
+        assert_eq!(
+            parse("#| outer #| inner |# still outer |# 42"),
+            Sexp::Int(42)
+        );
+    }
+
+    #[test]
+    fn readtable_case_modes() {
+        let with_case = |case: ReadtableCase| ReaderConfig {
+            case,
+            ..ReaderConfig::ansi()
+        };
+        assert_eq!(
+            parse_with("Foo", with_case(ReadtableCase::Upcase)),
+            sym("FOO")
+        );
+        assert_eq!(
+            parse_with("Foo", with_case(ReadtableCase::Downcase)),
+            sym("foo")
+        );
+        assert_eq!(
+            parse_with("Foo", with_case(ReadtableCase::Preserve)),
+            sym("Foo")
+        );
+        assert_eq!(
+            parse_with("FOO", with_case(ReadtableCase::Invert)),
+            sym("foo")
+        );
+        assert_eq!(
+            parse_with("foo", with_case(ReadtableCase::Invert)),
+            sym("FOO")
+        );
+        // 大文字小文字が混在していれば invert は変換しない。
+        assert_eq!(
+            parse_with("FoO", with_case(ReadtableCase::Invert)),
+            sym("FoO")
+        );
     }
 
     #[test]
@@ -420,23 +1008,38 @@ mod tests {
 
     #[test]
     fn rejects_scheme_booleans() {
+        // #t #f #nil は Scheme 固有で Common Lisp には無いので拒否する。
         assert!(is_err("#t"));
         assert!(is_err("#f"));
         assert!(is_err("#nil"));
     }
 
     #[test]
-    fn rejects_scheme_reader_macros() {
-        // ベクタ、文字は Scheme 固有で本実装は未対応につき拒否。
-        assert!(is_err("#(1 2 3)"));
-        assert!(is_err("#\\a"));
+    fn accepts_ansi_vector_and_char() {
+        // #( と #\ は Scheme 固有ではなく ANSI Common Lisp の標準構文
+        // （CLHS 2.4.8.3 / 2.4.8.5）。Scheme 固有で拒否すべきは #t #f #nil の方。
+        assert_eq!(
+            parse("#(1 2 3)"),
+            Sexp::Vector(vec![Sexp::Int(1), Sexp::Int(2), Sexp::Int(3)])
+        );
+        assert_eq!(parse("#\\a"), Sexp::Char('a'));
     }
 
     #[test]
-    fn rejects_scheme_inside_list() {
-        // リストの内側に Scheme 構文があってもエラーになること。
+    fn scheme_boolean_inside_list_is_still_error() {
         assert!(is_err("(a #t b)"));
-        assert!(is_err("(1 #(2) 3)"));
+    }
+
+    #[test]
+    fn vector_inside_list_now_succeeds() {
+        assert_eq!(
+            parse("(1 #(2) 3)"),
+            Sexp::List(vec![
+                Sexp::Int(1),
+                Sexp::Vector(vec![Sexp::Int(2)]),
+                Sexp::Int(3)
+            ])
+        );
     }
 
     #[test]

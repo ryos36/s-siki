@@ -13,11 +13,13 @@ use chiba_s_siki::ast::Sexp;
 use chiba_s_siki::{print, read};
 
 /// `(quit)` かどうか。
+/// reader は既定で ANSI 準拠（readtable-case :upcase）なので、`quit` と
+/// 打っても `QUIT` というシンボルとして読める。
 fn is_quit(sexp: &Sexp) -> bool {
     matches!(
         sexp,
         Sexp::List(items)
-            if items.len() == 1 && items[0] == Sexp::Symbol("quit".to_string())
+            if items.len() == 1 && items[0] == Sexp::Symbol("QUIT".to_string())
     )
 }
 

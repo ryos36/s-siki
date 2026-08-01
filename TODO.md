@@ -9,12 +9,12 @@
 
 - **reader**: `:keyword`、`nil`≡`()`≡偽、シンボル / 数値(int・float) / 文字列(エスケープ) / リスト / dotted pair、`;` 行コメント。
 - **数値基数**: `0x`/`0b`/`0o`（C 風）と `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。値は `Int` 格納・出力は 10 進。
-- **Scheme 固有構文の拒否**: `#t` `#f` `#nil` `#(` `#\` はパースエラーになる。
+- **Scheme 固有構文の拒否**: `#t` `#f` `#nil` はパースエラーになる。`#(`（ベクタ）`#\`（文字）は ANSI Common Lisp の標準構文なので受理する。
 - **printer**: Common Lisp 風出力。read の後に print し、その結果を再び read する往復一致を確認。
 - **エラーも S式**: `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`。複数はタグなしで `((:error ...) (:error ...) ...)`。
 - **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。
-- **テスト**: chiba-s-siki に `cargo test` で 34 件（OK 系・NG 系=Scheme 拒否・往復・エラー構造・ドット/コロン/シャープの境界）。
-- **配布**: chiba-s-siki を crates.io に公開済み（v0.2.0）。https://crates.io/crates/chiba-s-siki
+- **テスト**: `cargo test --workspace` で 102 件（chiba-s-siki 50・chiba-lisp-core 47・chiba-lisp 5）。
+- **配布**: chiba-s-siki を crates.io に公開済み（v0.3.0）。https://crates.io/crates/chiba-s-siki
 
 ## やるべきこと（優先順位・要相談）
 

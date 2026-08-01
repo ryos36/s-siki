@@ -13,10 +13,20 @@ pub fn to_string(s: &Sexp) -> String {
         Sexp::Nil => "nil".to_string(),
         Sexp::Symbol(name) => name.clone(),
         Sexp::Keyword(k) => format!(":{k}"),
+        Sexp::Qualified {
+            package,
+            name,
+            internal,
+        } => {
+            let sep = if *internal { "::" } else { ":" };
+            format!("{package}{sep}{name}")
+        }
+        Sexp::Uninterned(name) => format!("#:{name}"),
         Sexp::Int(n) => n.to_string(),
         // `{:?}` は f64 を必ず小数点つき（例: 1.0）で出すので往復が安定する。
         Sexp::Float(f) => format!("{f:?}"),
         Sexp::Str(v) => quote_string(v),
+        Sexp::Char(c) => format!("#\\{}", char_name(*c)),
         Sexp::List(items) => {
             let parts: Vec<String> = items.iter().map(to_string).collect();
             format!("({})", parts.join(" "))
@@ -27,6 +37,28 @@ pub fn to_string(s: &Sexp) -> String {
             parts.push(to_string(tail));
             format!("({})", parts.join(" "))
         }
+        Sexp::Vector(items) => {
+            let parts: Vec<String> = items.iter().map(to_string).collect();
+            format!("#({})", parts.join(" "))
+        }
+        Sexp::Backquote(x) => format!("`{}", to_string(x)),
+        Sexp::Comma(x) => format!(",{}", to_string(x)),
+        Sexp::CommaAt(x) => format!(",@{}", to_string(x)),
+    }
+}
+
+/// `#\` の後に置く文字表記。名前を持つ文字は名前で、それ以外はそのまま。
+fn char_name(c: char) -> String {
+    match c {
+        ' ' => "Space".to_string(),
+        '\n' => "Newline".to_string(),
+        '\t' => "Tab".to_string(),
+        '\r' => "Return".to_string(),
+        '\u{8}' => "Backspace".to_string(),
+        '\u{c}' => "Page".to_string(),
+        '\u{7f}' => "Rubout".to_string(),
+        '\0' => "Null".to_string(),
+        c => c.to_string(),
     }
 }
 

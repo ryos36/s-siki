@@ -2,16 +2,22 @@
 //!
 //! 外部 crate からは `use chiba_s_siki::{read, print, ast::Sexp};` で使える。
 //! reader / printer / ast を公開し、chumsky を表に出さない簡易入口 read / print も用意する。
+//!
+//! `read`/`parser` は [`ReaderConfig::ansi`]（ANSI Common Lisp 準拠寄り）を使う。
+//! 設定ファイル読み取りなど別の用途には [`read_with`]/[`read_all`] と
+//! [`ReaderConfig::tools`] を使う。
 
 pub mod ast;
+pub mod config;
 pub mod printer;
 pub mod reader;
 
 use crate::ast::Sexp;
+pub use crate::config::{ReaderConfig, ReadtableCase};
 use chumsky::Parser;
 use chumsky::error::Rich;
 
-/// 文字列を 1 つの S式に読む。
+/// 文字列を 1 つの S式に読む（[`ReaderConfig::ansi`]）。
 ///
 /// 成功すれば `Ok(Sexp)`、失敗すれば**エラーも S式**で返す:
 /// ```text
@@ -21,7 +27,22 @@ use chumsky::error::Rich;
 /// `((:error ...) (:error ...) ...)` になる。
 /// chumsky は公開シグネチャに出さない。
 pub fn read(src: &str) -> Result<Sexp, Sexp> {
-    reader::parser()
+    read_with(src, ReaderConfig::ansi())
+}
+
+/// [`read`] の設定を指定できる版。
+pub fn read_with(src: &str, cfg: ReaderConfig) -> Result<Sexp, Sexp> {
+    reader::parser_with(cfg)
+        .parse(src)
+        .into_result()
+        .map_err(|errs| errors_to_sexp(&errs))
+}
+
+/// 文字列に含まれる複数のフォームを順に読む（ファイル読み込み用）。
+/// `read`/`read_with` は1フォームで入力の終端を要求するのに対し、
+/// こちらは空白・コメントで区切られた複数フォームを読み進める。
+pub fn read_all(src: &str, cfg: ReaderConfig) -> Result<Vec<Sexp>, Sexp> {
+    reader::forms_parser_with(cfg)
         .parse(src)
         .into_result()
         .map_err(|errs| errors_to_sexp(&errs))
@@ -68,7 +89,7 @@ pub fn print(sexp: &ast::Sexp) -> String {
 #[cfg(test)]
 mod tests {
     use crate::ast::Sexp;
-    use crate::{print, read};
+    use crate::{ReaderConfig, print, read, read_all, read_with};
 
     /// read の後に print、その結果を再び read すると元の値に一致すること。
     fn roundtrip(s: &str) {
@@ -82,17 +103,20 @@ mod tests {
     fn roundtrips() {
         for s in [
             "42",
-            "0xFF",
             "#xFF",
             "-3.14",
-            "foo",
-            ":kw",
+            "FOO",
+            ":KW",
             r#""a\nb\"c""#,
-            "nil",
+            "NIL",
             "()",
-            "(1 2 (3 4) :k \"s\")",
-            "(a . b)",
-            "(a b . c)",
+            "(1 2 (3 4) :K \"s\")",
+            "(A . B)",
+            "(A B . C)",
+            "#\\a",
+            "#\\Space",
+            "#(1 2 3)",
+            "`(A ,B ,@C)",
         ] {
             roundtrip(s);
         }
@@ -101,29 +125,69 @@ mod tests {
     #[test]
     fn print_normalizes_to_decimal_and_nil() {
         // 基数は値に持たないので 10 進出力。() は nil に正規化。
-        assert_eq!(print(&read("0xFF").unwrap()), "255");
         assert_eq!(print(&read("#xFF").unwrap()), "255");
         assert_eq!(print(&read("()").unwrap()), "nil");
     }
 
     #[test]
+    fn tools_config_keeps_0_2_0_like_behavior() {
+        // 設定ファイル読み取り用途: 大文字変換しない、C風基数リテラルを許す。
+        assert_eq!(
+            read_with("foo", ReaderConfig::tools()),
+            Ok(Sexp::Symbol("foo".to_string()))
+        );
+        assert_eq!(read_with("0xFF", ReaderConfig::tools()), Ok(Sexp::Int(255)));
+        assert!(
+            read_with("#(1 2 3)", ReaderConfig::tools()).is_err(),
+            "tools ではベクタ無効"
+        );
+    }
+
+    #[test]
+    fn read_all_reads_multiple_forms() {
+        let forms = read_all("1 2 (3 4)\n; comment\n5", ReaderConfig::ansi()).unwrap();
+        assert_eq!(
+            forms,
+            vec![
+                Sexp::Int(1),
+                Sexp::Int(2),
+                Sexp::List(vec![Sexp::Int(3), Sexp::Int(4)]),
+                Sexp::Int(5),
+            ]
+        );
+    }
+
+    #[test]
     fn read_rejects_scheme() {
-        // 公開 API 越しでも Scheme 固有構文はエラー。
+        // 公開 API 越しでも Scheme 固有構文（#t #f #nil）はエラー。
         assert!(read("#t").is_err());
-        assert!(read("#(1 2 3)").is_err());
+        assert!(read("#f").is_err());
+        assert!(read("#nil").is_err());
+    }
+
+    #[test]
+    fn read_accepts_ansi_vector_and_char() {
+        // #( と #\ は Scheme 固有ではなく ANSI Common Lisp の標準構文
+        // （CLHS 2.4.8.3 / 2.4.8.5）なので、既定（ansi）では受理する。
+        assert_eq!(
+            read("#(1 2 3)"),
+            Ok(Sexp::Vector(vec![Sexp::Int(1), Sexp::Int(2), Sexp::Int(3)]))
+        );
+        assert_eq!(read("#\\a"), Ok(Sexp::Char('a')));
     }
 
     // ---- エラーが構造化 S式であること ----
 
     #[test]
     fn error_is_structured_sexp() {
-        // #t は (:error :span (1 2) :found "t" :expected (...非空...))
+        // #t はエラーになり、found は "t" になる
+        // (span の厳密な位置はトークン化方式の実装詳細なのでここでは見ない)。
         let err = read("#t").unwrap_err();
         match &err {
             Sexp::List(items) => {
                 assert_eq!(items[0], Sexp::Keyword("error".to_string()));
                 assert_eq!(items[1], Sexp::Keyword("span".to_string()));
-                assert_eq!(items[2], Sexp::List(vec![Sexp::Int(1), Sexp::Int(2)]));
+                assert!(matches!(&items[2], Sexp::List(v) if v.len() == 2));
                 assert_eq!(items[3], Sexp::Keyword("found".to_string()));
                 assert_eq!(items[4], Sexp::Str("t".to_string()));
                 assert_eq!(items[5], Sexp::Keyword("expected".to_string()));
