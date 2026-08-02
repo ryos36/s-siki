@@ -22,7 +22,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
   - `src/boot.rs` … `COMMON-LISP`/`KEYWORD`/`COMMON-LISP-USER` の3パッケージと `NIL`/`T`/25個の特殊形式シンボルを揃えた `Vm` を作る
 - `chiba-lisp/` … lisp 本体（lib + bin、実行ファイル名 `cbcl`）。特殊形式の実装・組み込み関数・S式との橋渡しを持つ
   - `src/bridge.rs` … chiba-s-siki の `Sexp` を chiba-lisp-core の `Value` に変換（インターン）
-  - `src/special.rs` … 特殊形式の実装（quote/if/progn/setq/function/let/let\*）
+  - `src/special.rs` … 特殊形式の実装（quote/if/progn/setq/function/let/let\*/block/return-from/tagbody/go/catch/throw/unwind-protect）
   - `src/numeric.rs` `src/builtins.rs` … 組み込み関数
   - `src/printer.rs` … `Value` を文字列に変換
   - `src/runtime.rs` … `chiba_lisp_core::boot::make_vm` に特殊形式・組み込み関数を配線した `Vm` を作る

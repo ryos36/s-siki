@@ -22,6 +22,15 @@ pub fn boot() -> Vm {
     vm.specials.set(SpecialOp::Function, special::sf_function);
     vm.specials.set(SpecialOp::Let, special::sf_let);
     vm.specials.set(SpecialOp::LetStar, special::sf_let_star);
+    vm.specials.set(SpecialOp::Block, special::sf_block);
+    vm.specials
+        .set(SpecialOp::ReturnFrom, special::sf_return_from);
+    vm.specials.set(SpecialOp::Tagbody, special::sf_tagbody);
+    vm.specials.set(SpecialOp::Go, special::sf_go);
+    vm.specials.set(SpecialOp::Catch, special::sf_catch);
+    vm.specials.set(SpecialOp::Throw, special::sf_throw);
+    vm.specials
+        .set(SpecialOp::UnwindProtect, special::sf_unwind_protect);
 
     install_builtin(&mut vm, "+", numeric::add);
     install_builtin(&mut vm, "-", numeric::sub);
@@ -43,6 +52,7 @@ pub fn boot() -> Vm {
     install_builtin(&mut vm, "ATOM", builtins::atom_fn);
     install_builtin(&mut vm, "CONSP", builtins::consp_fn);
     install_builtin(&mut vm, "SYMBOLP", builtins::symbolp_fn);
+    install_builtin(&mut vm, "FUNCALL", builtins::funcall_fn);
 
     vm
 }

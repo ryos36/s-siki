@@ -1,11 +1,12 @@
-//! 特殊形式の実装（quote / if / progn / setq / function / let / let\*）。
+//! 特殊形式の実装（quote / if / progn / setq / function / let / let\* /
+//! block / return-from / tagbody / go / catch / throw / unwind-protect）。
 //!
 //! ディスパッチそのものと、`rooted!` が使えない事情による自由関数の形は
 //! `chiba_lisp_core::eval` 側にある。ここは `SpecialFn` として
 //! `vm.specials` に登録される個々の意味づけだけを持つ。
 
-use chiba_lisp_core::control::Control;
-use chiba_lisp_core::env::{VarRef, resolve_var};
+use chiba_lisp_core::control::{Control, ExitKind, TagId};
+use chiba_lisp_core::env::{VarRef, resolve_block, resolve_tag, resolve_var};
 use chiba_lisp_core::eval::{
     car, cdr, eval, eval_body, eval1, list_to_vec, make_closure, signal_error, symbol_named,
 };
@@ -171,4 +172,192 @@ fn eval_let_star_bindings(
         cur_env = vm.envs.extend(cur_env, vec![(sym, val)]);
     }
     Ok(cur_env)
+}
+
+// ============================================================
+// 制御構造（block / return-from / tagbody / go / catch / throw /
+// unwind-protect）
+// ============================================================
+
+pub fn sf_block(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let name_v = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let Value::Symbol(name) = name_v else {
+        return Err(signal_error(vm, "PROGRAM-ERROR", name_v));
+    };
+
+    let id = vm.new_block_id();
+    let benv = vm.envs.extend_block(env, name, id);
+    let depth = vm.push_exit(ExitKind::Block(id));
+
+    let r = eval_body(vm, body, benv);
+    vm.exits.truncate(depth);
+
+    match r {
+        Err(Control::Return { block, values }) if block == id => Ok(values),
+        other => other,
+    }
+}
+
+pub fn sf_return_from(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let name_v = car(vm, args)?;
+    let rest = cdr(vm, args)?;
+    let Value::Symbol(name) = name_v else {
+        return Err(signal_error(vm, "PROGRAM-ERROR", name_v));
+    };
+
+    // (1) レキシカルに block 名が見えるか。
+    let Some(id) = resolve_block(&vm.envs, env, name) else {
+        return Err(signal_error(vm, "CONTROL-ERROR", name_v));
+    };
+    // (2) その block の実行が動的にまだ生きているか。クロージャに block を
+    //     閉じ込めて block を抜けた後に呼ぶと、環境からは名前が引けても
+    //     exits には無い。この場合が control-error になる。
+    if !vm.block_is_live(id) {
+        return Err(signal_error(vm, "CONTROL-ERROR", name_v));
+    }
+
+    let values = if rest.is_nil() {
+        Values::one(Value::NIL)
+    } else {
+        let form = car(vm, rest)?;
+        eval(vm, form, env)?
+    };
+    Err(Control::Return { block: id, values })
+}
+
+/// go タグ（tagbody の本体に直接現れるシンボル・整数）かどうか。
+fn is_go_tag(v: Value) -> bool {
+    v.is_symbol() || matches!(v, Value::Fixnum(_))
+}
+
+pub fn sf_tagbody(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let body = list_to_vec(vm, args)?;
+
+    let id = vm.new_tagbody_id();
+    let tags: Vec<(Value, TagId)> = body
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, form)| is_go_tag(*form))
+        .map(|(i, form)| (form, TagId { body: id, index: i }))
+        .collect();
+    let tenv = vm.envs.extend_tags(env, tags);
+    let depth = vm.push_exit(ExitKind::Tagbody(id));
+
+    let r = run_tagbody(vm, &body, tenv, id);
+    vm.exits.truncate(depth);
+
+    r.map(|()| Values::one(Value::NIL))
+}
+
+/// go を受けて pc を巻き戻すループ本体。tagbody は常に nil を返すので、
+/// 本体の評価結果は捨てる。
+fn run_tagbody(
+    vm: &mut Vm,
+    body: &[Value],
+    env: EnvId,
+    id: chiba_lisp_core::control::TagbodyId,
+) -> Result<(), Control> {
+    let mut pc = 0;
+    while pc < body.len() {
+        let form = body[pc];
+        if is_go_tag(form) {
+            pc += 1;
+            continue;
+        }
+        match eval(vm, form, env) {
+            Ok(_) => pc += 1,
+            // 自分宛の go: ラベル位置から再開する。
+            Err(Control::Go { tag }) if tag.body == id => pc = tag.index,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+pub fn sf_go(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    // go のタグは評価しない（リテラルのシンボル・整数として使う）。
+    let tag_v = car(vm, args)?;
+    let Some(tag) = resolve_tag(&vm.envs, env, tag_v) else {
+        return Err(signal_error(vm, "CONTROL-ERROR", tag_v));
+    };
+    if !vm.tagbody_is_live(tag.body) {
+        return Err(signal_error(vm, "CONTROL-ERROR", tag_v));
+    }
+    Err(Control::Go { tag })
+}
+
+pub fn sf_catch(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let tag_form = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let tag = eval1(vm, tag_form, env)?;
+
+    let depth = vm.push_exit(ExitKind::Catch(tag));
+    let r = eval_body(vm, body, env);
+    vm.exits.truncate(depth);
+
+    match r {
+        Err(Control::Throw { tag: t, values }) if t.is_eq(tag) => Ok(values),
+        other => other,
+    }
+}
+
+pub fn sf_throw(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let tag_form = car(vm, args)?;
+    let rest = cdr(vm, args)?;
+    let value_form = car(vm, rest)?;
+
+    let tag = eval1(vm, tag_form, env)?;
+    // value を評価する間、tag を GC から守る。
+    let mark = vm.roots.mark();
+    vm.roots.push_value(tag);
+    let value = eval1(vm, value_form, env);
+    vm.roots.truncate(mark);
+    let value = value?;
+
+    if !vm.catch_is_live(tag) {
+        return Err(signal_error(vm, "CONTROL-ERROR", tag));
+    }
+    Err(Control::Throw {
+        tag,
+        values: Values::one(value),
+    })
+}
+
+pub fn sf_unwind_protect(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let protected = car(vm, args)?;
+    let cleanup = cdr(vm, args)?;
+
+    // 保護部。ここでは ? を使わない（cleanup を必ず走らせるため）。
+    let result = eval(vm, protected, env);
+
+    // 保留中の値（result の中の Values/Control のペイロード）は
+    // シャドースタックに載っていないので、cleanup（評価・確保を伴う）へ
+    // 入る前に根へ登録しておく。
+    let mark = vm.roots.mark();
+    root_pending(vm, &result);
+    let cleanup_r = eval_body(vm, cleanup, env);
+    vm.roots.truncate(mark);
+
+    // cleanup 側のエラーや非局所脱出はそのまま外へ伝播し、保護部の結果は
+    // 捨てられる（Common Lisp の規定通り）。cleanup が正常終了したときだけ
+    // 保護部の結果（正常値でも非局所脱出でも）をそのまま返す。
+    cleanup_r?;
+    result
+}
+
+fn root_pending(vm: &mut Vm, r: &Result<Values, Control>) {
+    match r {
+        Ok(v) => vm.roots.push_values(v.as_slice()),
+        Err(Control::Return { values, .. }) => vm.roots.push_values(values.as_slice()),
+        Err(Control::Throw { tag, values }) => {
+            vm.roots.push_value(*tag);
+            vm.roots.push_values(values.as_slice());
+        }
+        Err(Control::Signal { condition }) => {
+            vm.roots.push_value(*condition);
+        }
+        Err(Control::Go { .. }) => {}
+    }
 }

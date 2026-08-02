@@ -169,4 +169,79 @@ mod tests {
         let out = run("undefined-name\n");
         assert!(out.contains("エラー"), "出力: {out:?}");
     }
+
+    // ---- 制御構造（block/return-from/tagbody/go/catch/throw/unwind-protect） ----
+
+    #[test]
+    fn block_return_from_exits_early() {
+        let out = run("(block nil (return-from nil 1) 2)\n");
+        assert!(out.contains("1"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn block_without_return_runs_to_completion() {
+        let out = run("(block nil 1 2 3)\n");
+        assert!(out.contains("3"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn tagbody_loop_with_go() {
+        let out = run("(let ((n 0)) (tagbody top (setq n (+ n 1)) (if (< n 5) (go top))) n)\n");
+        assert!(out.contains("5"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn catch_without_throw_returns_body_value() {
+        let out = run("(catch 'tag 42)\n");
+        assert!(out.contains("42"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn catch_catches_matching_throw() {
+        let out = run("(catch 'tag (throw 'tag 7) 99)\n");
+        assert!(out.contains("7") && !out.contains("99"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn unwind_protect_runs_cleanup_on_normal_exit() {
+        let out = run("(setq flag 0)\n(unwind-protect 42 (setq flag 1))\nflag\n");
+        assert!(out.contains("1"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn unwind_protect_runs_cleanup_on_non_local_exit() {
+        let out = run(
+            "(setq flag 0)\n(block b (unwind-protect (return-from b 1) (setq flag 1)))\nflag\n",
+        );
+        assert!(out.contains("1"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn return_from_stale_block_is_control_error() {
+        // block を抜けた後にクロージャ越しに return-from すると control-error。
+        let out = run(
+            "(setq escaper (block outer (function (lambda () (return-from outer 1)))))\n(funcall escaper)\n",
+        );
+        assert!(out.contains("エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn throw_to_stale_catch_is_control_error() {
+        let out = run(
+            "(setq thrower (catch 'tag (function (lambda () (throw 'tag 1)))))\n(funcall thrower)\n",
+        );
+        assert!(out.contains("エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn go_to_undefined_tag_is_control_error() {
+        let out = run("(tagbody (go missing))\n");
+        assert!(out.contains("エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn return_from_undefined_block_is_control_error() {
+        let out = run("(return-from nowhere 1)\n");
+        assert!(out.contains("エラー"), "出力: {out:?}");
+    }
 }

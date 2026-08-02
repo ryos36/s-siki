@@ -1,6 +1,7 @@
 //! 処理系の状態全体。第1段階では値・ヒープ・GC・シンボル・パッケージだけを持つ。
 //! 環境・呼び出しフレーム・特殊形式のディスパッチ表は、評価器を作る段階で足す。
 
+use crate::control::ExitPoint;
 use crate::env::EnvArena;
 use crate::gc::{GcPolicy, RootStack};
 use crate::heap::Heap;
@@ -29,6 +30,10 @@ pub struct Vm {
     /// 落ちる前に検出するためだけの簡易な上限。
     pub depth: usize,
     pub max_depth: usize,
+    /// 動的に生きている block/tagbody/catch の出口。抜けた時点で truncate される。
+    pub exits: Vec<ExitPoint>,
+    pub next_block: u64,
+    pub next_tagbody: u64,
 }
 
 impl Vm {
@@ -57,6 +62,9 @@ impl Vm {
             specials: SpecialTable::empty(),
             depth: 0,
             max_depth: 2000,
+            exits: Vec::new(),
+            next_block: 0,
+            next_tagbody: 0,
         }
     }
 

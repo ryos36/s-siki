@@ -1,7 +1,7 @@
-//! 数値以外の組み込み関数（cons 操作・述語）。
+//! 数値以外の組み込み関数（cons 操作・述語・funcall）。
 
 use chiba_lisp_core::control::Control;
-use chiba_lisp_core::eval::{car, cdr, list_from_vec, signal_error};
+use chiba_lisp_core::eval::{apply, car, cdr, list_from_vec, signal_error};
 use chiba_lisp_core::value::Value;
 use chiba_lisp_core::values::Values;
 use chiba_lisp_core::vm::Vm;
@@ -69,6 +69,14 @@ pub fn consp_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
 pub fn symbolp_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
     let a = arg1(vm, args)?;
     Ok(Values::one(bool_value(a.is_symbol())))
+}
+
+/// `(funcall f arg...)`。第1引数を関数として残りの引数に適用する。
+pub fn funcall_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    if args.is_empty() {
+        return Err(signal_error(vm, "PROGRAM-ERROR", Value::NIL));
+    }
+    apply(vm, args[0], &args[1..])
 }
 
 #[cfg(test)]

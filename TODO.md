@@ -1,6 +1,6 @@
 # s-siki / chiba-lisp — 状況メモ
 
-最終更新: 2026-08-01
+最終更新: 2026-08-02
 
 セッションをまたいで再開できるよう、進捗・todo・懸念を記録する生きたドキュメント。
 概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
@@ -13,18 +13,17 @@
 - **printer**: Common Lisp 風出力。read の後に print し、その結果を再び read する往復一致を確認。
 - **エラーも S式**: `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`。複数はタグなしで `((:error ...) (:error ...) ...)`。
 - **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。read → bridge → eval → print。
-- **eval（評価器）**: `chiba-lisp-core`（値・ヒープ・GC・シンボル・パッケージ・環境・制御の型）＋ `chiba-lisp`（特殊形式・組み込み関数・橋渡し）の2層構成。arena + シャドースタックによる GC 根管理（mark 段階まで。sweep は未実装）。特殊形式 `quote` `if` `progn` `setq` `function` `let` `let*` と、演算子位置の `(lambda ...)` 即時呼び出しに対応。組み込み: `+ - * / < > <= >= =`、`car cdr cons list eq not null atom consp symbolp`。`(+ 1 2)` → `3`、`(let ((x 5)) (* x x))` → `25` などが動く。
-- **テスト**: `cargo test --workspace` で 148 件（chiba-s-siki 50・chiba-lisp-core 62・chiba-lisp 36）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
+- **eval（評価器）**: `chiba-lisp-core`（値・ヒープ・GC・シンボル・パッケージ・環境・制御の型）＋ `chiba-lisp`（特殊形式・組み込み関数・橋渡し）の2層構成。arena + シャドースタックによる GC 根管理（mark 段階まで。sweep は未実装）。特殊形式 `quote` `if` `progn` `setq` `function` `let` `let*` `block` `return-from` `tagbody` `go` `catch` `throw` `unwind-protect` と、演算子位置の `(lambda ...)` 即時呼び出しに対応。非局所脱出は `Vm::exits` で動的な有効性を判定する（block/tagbody を抜けた後にクロージャ越しに参照すると control-error）。組み込み: `+ - * / < > <= >= =`、`car cdr cons list eq not null atom consp symbolp funcall`。`(+ 1 2)` → `3`、`(let ((x 5)) (* x x))` → `25`、`tagbody`+`go` によるループなどが動く。
+- **テスト**: `cargo test --workspace` で 162 件（chiba-s-siki 50・chiba-lisp-core 65・chiba-lisp 47）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
 - **配布**: chiba-s-siki を crates.io に公開済み（v0.3.0）。https://crates.io/crates/chiba-s-siki
 
 ## やるべきこと（優先順位・要相談）
 
-1. **制御構造**: `block` `return-from` `tagbody` `go` `catch` `throw` `unwind-protect`。
-2. **関数定義とマクロ**: `defun` `defmacro`、`flet` `labels` `macrolet` `symbol-macrolet`、ラムダリスト全体（`&optional` `&rest` `&key`）、多値、`progv` `locally` `the` `eval-when` `load-time-value`。ここまでで PAIP の25個の特殊形式が揃う。
-3. **GC の sweep**: 今は mark のみで何も解放しない。
-4. **コンディションシステム**: `handler-bind` `handler-case` `restart-case` など。今のエラーは `(:kind detail)` 相当の軽量な値のみ。
-5. **エラーの可読性**: reader の `:expected` の二重クォート除去、`:line :col` 化、分かりやすい文言。
-6. **ツール**: ファイル実行（`.lisp` を読む。`chiba_s_siki::read_all` は既にある）、REPL 改善（履歴・複数行入力）。
+1. **関数定義とマクロ**: `defun` `defmacro`、`flet` `labels` `macrolet` `symbol-macrolet`、ラムダリスト全体（`&optional` `&rest` `&key`）、多値（`multiple-value-call` `multiple-value-prog1`）、`progv` `locally` `the` `eval-when` `load-time-value`。ここまでで PAIP の25個の特殊形式が揃う。
+2. **GC の sweep**: 今は mark のみで何も解放しない。
+3. **コンディションシステム**: `handler-bind` `handler-case` `restart-case` など。今のエラーは `(:kind detail)` 相当の軽量な値のみ。
+4. **エラーの可読性**: reader の `:expected` の二重クォート除去、`:line :col` 化、分かりやすい文言。
+5. **ツール**: ファイル実行（`.lisp` を読む。`chiba_s_siki::read_all` は既にある）、REPL 改善（履歴・複数行入力）。
 
 ## 懸念・注意
 

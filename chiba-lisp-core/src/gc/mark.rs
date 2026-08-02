@@ -1,6 +1,7 @@
 //! mark 段階: シャドースタックとパッケージから辿れるものすべてに
 //! 到達フラグを立てる。sweep（解放）はまだ実装しない。
 
+use crate::control::ExitKind;
 use crate::function::Code;
 use crate::heap::GcRef;
 use crate::object::Object;
@@ -43,6 +44,20 @@ pub fn mark_all(vm: &mut Vm) {
 
     // グローバル環境は常に生存する（レキシカルなトップレベルの根）。
     vm.heap.gray.push(GcRef::Env(vm.global_env));
+
+    // 動的に生きている catch のタグも根として登録する（block/tagbody の
+    // 識別子は Value を持たないので辿る必要が無い）。
+    let catch_tags: Vec<Value> = vm
+        .exits
+        .iter()
+        .filter_map(|e| match e.kind {
+            ExitKind::Catch(t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    for t in catch_tags {
+        seed(&mut vm.heap.gray, t);
+    }
 
     // 4. gray が尽きるまで辿る。
     while let Some(r) = vm.heap.gray.pop() {
@@ -92,7 +107,8 @@ pub fn mark_all(vm: &mut Vm) {
                     let env = vm.envs.get(e);
                     let parent = env.parent;
                     let values: Vec<Value> = env.vars.iter().map(|slot| slot.value).collect();
-                    for v in values {
+                    let tags: Vec<Value> = env.tags.iter().map(|(v, _)| *v).collect();
+                    for v in values.into_iter().chain(tags) {
                         seed(&mut vm.heap.gray, v);
                     }
                     if let Some(p) = parent {
