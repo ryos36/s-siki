@@ -83,7 +83,7 @@ pub fn sf_function(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Contr
             let head = vm.heap.car(c);
             if symbol_named(vm, head, "LAMBDA") {
                 let rest = vm.heap.cdr(c);
-                let f = make_closure(vm, rest, env)?;
+                let f = make_closure(vm, None, rest, env)?;
                 Ok(Values::one(f))
             } else {
                 Err(signal_error(vm, "PROGRAM-ERROR", x))

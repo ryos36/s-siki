@@ -88,6 +88,11 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
             });
             return f(vm, arg_forms, env);
         }
+        // DEFUN も LAMBDA と同じ理由（マクロ機構が無い）でここに暫定的に
+        // 直書きしてある。詳細は defun_bootstrap のコメントを参照。
+        if symbol_named(vm, op, "DEFUN") {
+            return defun_bootstrap(vm, arg_forms, env);
+        }
         let function = match vm.heap.symbol(sym).function {
             Some(f) => f,
             None => return Err(signal_error(vm, "UNDEFINED-FUNCTION", op)),
@@ -104,7 +109,7 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
         let op_head = vm.heap.car(op_c);
         if symbol_named(vm, op_head, "LAMBDA") {
             let op_rest = vm.heap.cdr(op_c);
-            let f = make_closure(vm, op_rest, env)?;
+            let f = make_closure(vm, None, op_rest, env)?;
             return eval_call(vm, f, arg_forms, env);
         }
     }
@@ -173,8 +178,14 @@ fn apply_inner(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Values, Control>
 }
 
 /// `(lambda params . body)` の `params . body` 部分からクロージャを作る。
-/// `function` 特殊形式と、演算子位置の即時 `(lambda ...)` 呼び出しの両方から使う。
-pub fn make_closure(vm: &mut Vm, params_and_body: Value, env: EnvId) -> Result<Value, Control> {
+/// `function` 特殊形式、演算子位置の即時 `(lambda ...)` 呼び出し、
+/// `defun` の暫定実装から使う。`name` はデバッグ表示用（無名なら `None`）。
+pub fn make_closure(
+    vm: &mut Vm,
+    name: Option<SymId>,
+    params_and_body: Value,
+    env: EnvId,
+) -> Result<Value, Control> {
     let params_form = car(vm, params_and_body)?;
     let body = cdr(vm, params_and_body)?;
     let param_forms = list_to_vec(vm, params_form)?;
@@ -186,13 +197,29 @@ pub fn make_closure(vm: &mut Vm, params_and_body: Value, env: EnvId) -> Result<V
         }
     }
     let func = Function {
-        name: None,
+        name,
         kind: FunctionKind::Function,
         params: LambdaList { required },
         code: Code::Forms(body),
         env,
     };
     Ok(vm.alloc_object(Object::Function(func)))
+}
+
+/// `(defun name (params) . body)` の暫定実装。ANSI では `defun` は特殊形式
+/// ではなくマクロ（`(lambda ...)` と同様、本来は defmacro で書けるもの）
+/// だが、マクロ機構が無いのでここで直接吸収する。名前をシンボルの関数セル
+/// に書き込んで、その名前のシンボル自身を返す（CLHS の規定通り）。
+/// マクロが入る段階（第5段階）でこの分岐は不要になる。
+fn defun_bootstrap(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let name_v = car(vm, args)?;
+    let rest = cdr(vm, args)?;
+    let Value::Symbol(name) = name_v else {
+        return Err(signal_error(vm, "PROGRAM-ERROR", name_v));
+    };
+    let f = make_closure(vm, Some(name), rest, env)?;
+    vm.heap.symbol_mut(name).function = Some(f);
+    Ok(Values::one(name_v))
 }
 
 /// `v` が `name`（大文字小文字そのまま比較）というシンボルかどうか。
@@ -353,7 +380,7 @@ mod tests {
         let params = vm.cons(Value::Symbol(x), Value::NIL);
         let params_and_body = vm.cons(params, body);
         let env = vm.global_env;
-        let f = make_closure(&mut vm, params_and_body, env).unwrap();
+        let f = make_closure(&mut vm, None, params_and_body, env).unwrap();
 
         let r = apply(&mut vm, f, &[Value::Fixnum(7)]).unwrap();
         assert!(matches!(r.primary(), Value::Fixnum(7)));
@@ -367,7 +394,7 @@ mod tests {
         let params = vm.cons(Value::Symbol(x), Value::NIL);
         let params_and_body = vm.cons(params, body);
         let env = vm.global_env;
-        let f = make_closure(&mut vm, params_and_body, env).unwrap();
+        let f = make_closure(&mut vm, None, params_and_body, env).unwrap();
 
         assert!(apply(&mut vm, f, &[]).is_err());
         assert!(apply(&mut vm, f, &[Value::Fixnum(1), Value::Fixnum(2)]).is_err());
@@ -391,6 +418,47 @@ mod tests {
         let env = vm.global_env;
         let r = eval(&mut vm, call_form, env).unwrap();
         assert!(matches!(r.primary(), Value::Fixnum(5)));
+    }
+
+    #[test]
+    fn defun_defines_function_and_returns_its_name() {
+        // (defun identity-fn (x) x) を手組みして評価する。
+        let mut vm = crate::boot::make_vm();
+        let defun_sym = vm.intern_str("DEFUN", PackageId::COMMON_LISP);
+        let name = vm.intern_str("IDENTITY-FN", PackageId::COMMON_LISP);
+        let x = vm.make_symbol(&['X']);
+        let params = list_from_vec(&mut vm, &[Value::Symbol(x)]);
+        let defun_form = list_from_vec(
+            &mut vm,
+            &[
+                Value::Symbol(defun_sym),
+                Value::Symbol(name),
+                params,
+                Value::Symbol(x),
+            ],
+        );
+
+        let env = vm.global_env;
+        let r = eval(&mut vm, defun_form, env).unwrap();
+        assert!(
+            matches!(r.primary(), Value::Symbol(s) if s == name),
+            "defun は名前のシンボル自身を返すはず"
+        );
+
+        // 定義した関数を名前で呼べること。
+        let call_form = list_from_vec(&mut vm, &[Value::Symbol(name), Value::Fixnum(9)]);
+        let r2 = eval(&mut vm, call_form, env).unwrap();
+        assert!(matches!(r2.primary(), Value::Fixnum(9)));
+
+        // Function::name に記録されていること（デバッグ表示用）。
+        let f = vm.heap.symbol(name).function.unwrap();
+        let Value::Object(oid) = f else {
+            panic!("Function のはず")
+        };
+        let Object::Function(func) = vm.heap.object(oid) else {
+            panic!("Function のはず")
+        };
+        assert_eq!(func.name, Some(name));
     }
 
     #[test]

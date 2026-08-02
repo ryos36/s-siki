@@ -134,6 +134,28 @@ mod tests {
     }
 
     #[test]
+    fn defun_defines_a_named_function() {
+        let out = run("(defun square (x) (* x x))\n(square 5)\n");
+        assert!(
+            out.contains("SQUARE"),
+            "defun は名前のシンボルを返すはず: {out:?}"
+        );
+        assert!(out.contains("25"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn defun_supports_recursion() {
+        let out = run("(defun fact (n) (if (< n 2) 1 (* n (fact (- n 1)))))\n(fact 5)\n");
+        assert!(out.contains("120"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn defun_can_use_funcall_and_function() {
+        let out = run("(defun add1 (x) (+ x 1))\n(funcall (function add1) 41)\n");
+        assert!(out.contains("42"), "出力: {out:?}");
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");
