@@ -88,23 +88,36 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
             });
             return f(vm, arg_forms, env);
         }
-        // DEFUN も LAMBDA と同じ理由（マクロ機構が無い）でここに暫定的に
-        // 直書きしてある。詳細は defun_bootstrap のコメントを参照。
+        // DEFUN・DEFMACRO も LAMBDA と同じ理由（マクロを定義するマクロ機構
+        // 自体、まだ無い）でここに暫定的に直書きしてある。詳細は
+        // defun_bootstrap/defmacro_bootstrap のコメントを参照。
         if symbol_named(vm, op, "DEFUN") {
             return defun_bootstrap(vm, arg_forms, env);
         }
+        if symbol_named(vm, op, "DEFMACRO") {
+            return defmacro_bootstrap(vm, arg_forms, env);
+        }
+        let is_macro = vm.heap.symbol(sym).is_macro;
         let function = match vm.heap.symbol(sym).function {
             Some(f) => f,
             None => return Err(signal_error(vm, "UNDEFINED-FUNCTION", op)),
         };
+        if is_macro {
+            // マクロは引数を評価しない。マクロ関数に「コードとしての形」の
+            // ままの引数を渡して展開結果（コード）を作らせ、その展開結果を
+            // 呼び出し元の環境で改めて評価する。
+            let raw_args = list_to_vec(vm, arg_forms)?;
+            let expansion = apply(vm, function, &raw_args)?.primary();
+            return eval(vm, expansion, env);
+        }
         return eval_call(vm, function, arg_forms, env);
     }
 
     // 演算子位置がシンボルでない場合、(lambda (params) body...) の直接呼び出し
     // だけを認める。LAMBDA は ANSI の 25 特殊形式には含まれず、本来は
-    // (lambda ...) ≡ (function (lambda ...)) というマクロだが、マクロ機構
-    // （defmacro/macrolet）はまだ無いのでここで直接吸収する暫定処置。
-    // マクロが入る段階（第5段階）でこの分岐は不要になる。
+    // (lambda ...) ≡ (function (lambda ...)) というマクロだが、defmacro で
+    // LAMBDA 自身をまだ書き直していないのでここに暫定的に直書きしてある。
+    // defmacro 自体は入った（DEFUN・DEFMACRO の分岐を参照）。
     if let Value::Cons(op_c) = op {
         let op_head = vm.heap.car(op_c);
         if symbol_named(vm, op_head, "LAMBDA") {
@@ -186,6 +199,18 @@ pub fn make_closure(
     params_and_body: Value,
     env: EnvId,
 ) -> Result<Value, Control> {
+    make_function(vm, name, FunctionKind::Function, params_and_body, env)
+}
+
+/// `make_closure` の一般形。`kind` に `FunctionKind::Macro` を渡すと
+/// マクロ関数になる（`defmacro` の暫定実装から使う）。
+fn make_function(
+    vm: &mut Vm,
+    name: Option<SymId>,
+    kind: FunctionKind,
+    params_and_body: Value,
+    env: EnvId,
+) -> Result<Value, Control> {
     let params_form = car(vm, params_and_body)?;
     let body = cdr(vm, params_and_body)?;
     let param_forms = list_to_vec(vm, params_form)?;
@@ -198,7 +223,7 @@ pub fn make_closure(
     }
     let func = Function {
         name,
-        kind: FunctionKind::Function,
+        kind,
         params: LambdaList { required },
         code: Code::Forms(body),
         env,
@@ -208,9 +233,10 @@ pub fn make_closure(
 
 /// `(defun name (params) . body)` の暫定実装。ANSI では `defun` は特殊形式
 /// ではなくマクロ（`(lambda ...)` と同様、本来は defmacro で書けるもの）
-/// だが、マクロ機構が無いのでここで直接吸収する。名前をシンボルの関数セル
-/// に書き込んで、その名前のシンボル自身を返す（CLHS の規定通り）。
-/// マクロが入る段階（第5段階）でこの分岐は不要になる。
+/// だが、マクロを定義するマクロ機構自体が無いのでここで直接吸収する。
+/// 名前をシンボルの関数セルに書き込んで、その名前のシンボル自身を返す
+/// （CLHS の規定通り）。defmacro で defun 自身を書き直せる段階になれば
+/// この分岐は不要になる。
 fn defun_bootstrap(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
     let name_v = car(vm, args)?;
     let rest = cdr(vm, args)?;
@@ -219,6 +245,23 @@ fn defun_bootstrap(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Contr
     };
     let f = make_closure(vm, Some(name), rest, env)?;
     vm.heap.symbol_mut(name).function = Some(f);
+    Ok(Values::one(name_v))
+}
+
+/// `(defmacro name (params) . body)` の暫定実装。`defun_bootstrap` と同様に
+/// マクロを定義するマクロ機構自体がまだ無いのでここで直接吸収する。
+/// `is_macro` を立てておくことで、`eval_cons` がこのシンボルの呼び出しを
+/// 「引数を評価せず展開結果を評価し直す」経路に回すようになる。
+fn defmacro_bootstrap(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let name_v = car(vm, args)?;
+    let rest = cdr(vm, args)?;
+    let Value::Symbol(name) = name_v else {
+        return Err(signal_error(vm, "PROGRAM-ERROR", name_v));
+    };
+    let f = make_function(vm, Some(name), FunctionKind::Macro, rest, env)?;
+    let cell = vm.heap.symbol_mut(name);
+    cell.function = Some(f);
+    cell.is_macro = true;
     Ok(Values::one(name_v))
 }
 
@@ -459,6 +502,43 @@ mod tests {
             panic!("Function のはず")
         };
         assert_eq!(func.name, Some(name));
+    }
+
+    #[test]
+    fn defmacro_sets_is_macro_and_does_not_evaluate_arguments() {
+        // (defmacro ignore-arg (x) 99) を手組みする。本体は x を一切使わず
+        // 定数 99 を返すだけ。もし引数が普通の関数のように先に評価されて
+        // いたら、値セルを持たない UNDEFINED を渡した時点でエラーになる。
+        let mut vm = crate::boot::make_vm();
+        let defmacro_sym = vm.intern_str("DEFMACRO", PackageId::COMMON_LISP);
+        let name = vm.intern_str("IGNORE-ARG", PackageId::COMMON_LISP);
+        let x = vm.make_symbol(&['X']);
+        let undefined = vm.intern_str("UNDEFINED", PackageId::COMMON_LISP);
+
+        let params = list_from_vec(&mut vm, &[Value::Symbol(x)]);
+        let defmacro_form = list_from_vec(
+            &mut vm,
+            &[
+                Value::Symbol(defmacro_sym),
+                Value::Symbol(name),
+                params,
+                Value::Fixnum(99),
+            ],
+        );
+        let env = vm.global_env;
+        eval(&mut vm, defmacro_form, env).unwrap();
+
+        assert!(
+            vm.heap.symbol(name).is_macro,
+            "defmacro は is_macro を立てるはず"
+        );
+
+        let call_form = list_from_vec(&mut vm, &[Value::Symbol(name), Value::Symbol(undefined)]);
+        let r = eval(&mut vm, call_form, env).unwrap();
+        assert!(
+            matches!(r.primary(), Value::Fixnum(99)),
+            "未束縛の引数がエラーにならず、本体の定数がそのまま返るはず"
+        );
     }
 
     #[test]

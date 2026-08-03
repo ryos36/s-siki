@@ -156,6 +156,25 @@ mod tests {
     }
 
     #[test]
+    fn defmacro_expands_and_evaluates() {
+        // test を評価せずコードとして受け取り、(if test nil then) を組み立てて
+        // 展開する、という往復ができること。
+        let out = run(
+            "(defmacro my-unless (test then) (list 'if test nil then))\n(my-unless nil 42)\n(my-unless t 42)\n",
+        );
+        assert!(out.contains("42"), "出力: {out:?}");
+        assert!(out.contains("NIL"), "test が真なら nil を返すはず: {out:?}");
+    }
+
+    #[test]
+    fn defmacro_generated_code_can_be_called_from_defun() {
+        let out = run(
+            "(defmacro sq (x) (list '* x x))\n(defun sum-of-squares (a b) (+ (sq a) (sq b)))\n(sum-of-squares 3 4)\n",
+        );
+        assert!(out.contains("25"), "出力: {out:?}");
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");
