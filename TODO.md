@@ -1,6 +1,6 @@
 # s-siki / chiba-lisp — 状況メモ
 
-最終更新: 2026-08-03
+最終更新: 2026-08-04
 
 セッションをまたいで再開できるよう、進捗・todo・懸念を記録する生きたドキュメント。
 概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
@@ -19,12 +19,13 @@
 
 ## やるべきこと（優先順位・要相談）
 
-1. **関数の局所束縛とラムダリスト全体**: `flet` `labels` `macrolet` `symbol-macrolet`、`&optional` `&rest` `&key`。ここまでで PAIP の25個の特殊形式が揃う。
-2. **多値**: `multiple-value-call` `multiple-value-prog1`、`progv` `locally` `the` `eval-when` `load-time-value`。
-3. **GC の sweep**: 今は mark のみで何も解放しない。
-4. **コンディションシステム**: `handler-bind` `handler-case` `restart-case` など。今のエラーは `(:kind detail)` 相当の軽量な値のみ。
-5. **エラーの可読性**: reader の `:expected` の二重クォート除去、`:line :col` 化、分かりやすい文言。
-6. **ツール**: ファイル実行（`.lisp` を読む。`chiba_s_siki::read_all` は既にある）、REPL 改善（履歴・複数行入力）。
+1. **逆引用符の橋渡し**: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt`（`` ` `` `,` `,@`。構文解析は済んでいる）を、chiba-lisp の bridge.rs / 評価器で使えるようにする。今は未対応で `(list 'if test nil then)` のように手作業で組み立てるしかなく、`defmacro` の実用上のネックになっている。次回はここから着手する。
+2. **関数の局所束縛とラムダリスト全体**: `flet` `labels` `macrolet` `symbol-macrolet`、`&optional` `&rest` `&key`。ここまでで PAIP の25個の特殊形式が揃う。
+3. **多値**: `multiple-value-call` `multiple-value-prog1`、`progv` `locally` `the` `eval-when` `load-time-value`。
+4. **GC の sweep**: 今は mark のみで何も解放しない。
+5. **コンディションシステム**: `handler-bind` `handler-case` `restart-case` など。今のエラーは `(:kind detail)` 相当の軽量な値のみ。
+6. **エラーの可読性**: reader の `:expected` の二重クォート除去、`:line :col` 化、分かりやすい文言。
+7. **ツール**: ファイル実行（`.lisp` を読む。`chiba_s_siki::read_all` は既にある）、REPL 改善（履歴・複数行入力）。
 
 ## 懸念・注意
 
