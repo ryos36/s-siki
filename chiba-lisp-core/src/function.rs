@@ -31,10 +31,36 @@ pub enum FunctionKind {
     Macro,
 }
 
-/// ラムダリスト。第3段階では必須引数だけを扱う
-/// （`&optional` `&rest` `&key` は第5段階で足す）。
+/// `&optional`/`&key` の1パラメータ。`default` は未評価のコード
+/// （呼び出し時に引数が足りなければ、呼び出し環境で評価して使う。
+/// 無指定なら nil 相当として `None` で表す）。`supplied` は
+/// 「明示的に渡されたか」を束縛する変数（supplied-p）。
+#[derive(Clone, Copy)]
+pub struct OptionalParam {
+    pub name: SymId,
+    pub default: Option<Value>,
+    pub supplied: Option<SymId>,
+}
+
+/// `&key` の1パラメータ。呼び出し側が使うキーワードは変数名から機械的に
+/// 導く（`FOO` なら `:FOO`）。明示的なキーワード指定
+/// `((:kw var) ...)` は未対応。
+#[derive(Clone, Copy)]
+pub struct KeyParam {
+    pub keyword: SymId,
+    pub name: SymId,
+    pub default: Option<Value>,
+    pub supplied: Option<SymId>,
+}
+
+/// ラムダリスト。`required` → `&optional` → `&rest` → `&key` の順のみ
+/// 受け付ける。`&aux` と `&allow-other-keys` は未対応（書くとエラー）。
+#[derive(Clone, Default)]
 pub struct LambdaList {
     pub required: Vec<SymId>,
+    pub optional: Vec<OptionalParam>,
+    pub rest: Option<SymId>,
+    pub keys: Vec<KeyParam>,
 }
 
 pub struct Function {

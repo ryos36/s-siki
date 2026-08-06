@@ -83,6 +83,17 @@ pub fn mark_all(vm: &mut Vm) {
                                 Code::Native(_) => {}
                                 Code::Ast(id) => vm.heap.gray.push(GcRef::Obj(*id)),
                             }
+                            // &optional/&key の既定値フォームも Value なので辿る。
+                            for opt in &f.params.optional {
+                                if let Some(default) = opt.default {
+                                    seed(&mut vm.heap.gray, default);
+                                }
+                            }
+                            for key in &f.params.keys {
+                                if let Some(default) = key.default {
+                                    seed(&mut vm.heap.gray, default);
+                                }
+                            }
                         }
                     }
                 }

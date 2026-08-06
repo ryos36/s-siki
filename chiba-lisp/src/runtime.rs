@@ -68,7 +68,7 @@ fn install_builtin(vm: &mut Vm, name: &str, f: BuiltinFn) {
     let func = Function {
         name: Some(sym),
         kind: FunctionKind::Function,
-        params: LambdaList { required: vec![] },
+        params: LambdaList::default(),
         code: Code::Native(f),
         env: vm.global_env,
     };

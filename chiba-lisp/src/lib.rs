@@ -193,6 +193,55 @@ mod tests {
     }
 
     #[test]
+    fn optional_params_use_default_and_report_supplied_p() {
+        // b-p は b と同じ仕様の中に書く（`(b default b-p)`）。
+        let out = run("(defun f (a &optional (b 10 b-p)) (list a b b-p))\n(f 1)\n(f 1 2)\n");
+        assert!(out.contains("(1 10 NIL)"), "出力: {out:?}");
+        assert!(out.contains("(1 2 T)"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn rest_param_collects_trailing_args() {
+        let out = run("(defun f (a &rest r) (list a r))\n(f 1 2 3)\n");
+        assert!(out.contains("(1 (2 3))"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn key_params_use_default_and_accept_out_of_order_keywords() {
+        let out = run("(defun f (&key (x 1) (y 2)) (list x y))\n(f)\n(f :y 20)\n(f :y 20 :x 9)\n");
+        assert!(out.contains("(1 2)"), "出力: {out:?}");
+        assert!(out.contains("(1 20)"), "出力: {out:?}");
+        assert!(out.contains("(9 20)"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn too_few_required_args_is_an_error() {
+        let out = run("(defun f (a b) (+ a b))\n(f 1)\n");
+        assert!(out.contains(";; エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn extra_args_without_rest_or_key_is_an_error() {
+        let out = run("(defun f (a) a)\n(f 1 2)\n");
+        assert!(out.contains(";; エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn unknown_keyword_is_an_error() {
+        let out = run("(defun f (&key x) x)\n(f :z 1)\n");
+        assert!(out.contains(";; エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn defmacro_rest_param_enables_splicing_a_variadic_body() {
+        // これで defmacro が可変長の本体を受け取れるようになる
+        // （逆引用符の橋渡し時点では &rest 未対応で書けなかった）。
+        let out =
+            run("(defmacro my-progn (&rest body) `(progn ,@body))\n(my-progn (+ 1 2) (+ 3 4))\n");
+        assert!(out.contains("7"), "出力: {out:?}");
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");

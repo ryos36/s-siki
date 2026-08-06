@@ -8,7 +8,8 @@
 //! ディスパッチそのものと、特殊形式の実装が共通して使う下請け関数。
 
 use crate::control::Control;
-use crate::function::{Code, Function, FunctionKind, LambdaList};
+use crate::env::VarSlot;
+use crate::function::{Code, Function, FunctionKind, KeyParam, LambdaList, OptionalParam};
 use crate::object::Object;
 use crate::package::PackageId;
 use crate::value::{ConsId, EnvId, SymId, Value};
@@ -179,18 +180,121 @@ fn apply_inner(vm: &mut Vm, f: Value, args: &[Value]) -> Result<Values, Control>
     match func.code {
         Code::Native(native) => native(vm, args),
         Code::Forms(body) => {
-            let required = func.params.required.clone();
+            let params = func.params.clone();
             let closure_env = func.env;
-            if args.len() != required.len() {
-                return Err(signal_error(vm, "PROGRAM-ERROR", f));
-            }
-            let bindings: Vec<(SymId, Value)> =
-                required.into_iter().zip(args.iter().copied()).collect();
-            let call_env = vm.envs.extend(closure_env, bindings);
+            let call_env = bind_params(vm, &params, args, closure_env, f)?;
             eval_body(vm, body, call_env)
         }
         Code::Ast(_) => Err(signal_error(vm, "PROGRAM-ERROR", f)),
     }
+}
+
+/// 実引数 `args` をラムダリスト `params` に束縛し、呼び出し用の環境を作る。
+/// `&optional`/`&key` の既定値フォームは、それより手前で束縛済みの変数を
+/// 見られるよう、束縛を進めながら `call_env` の中で評価する。
+///
+/// `culprit` はエラー時にシグナルへ添える値（呼び出された関数そのもの）。
+fn bind_params(
+    vm: &mut Vm,
+    params: &LambdaList,
+    args: &[Value],
+    closure_env: EnvId,
+    culprit: Value,
+) -> Result<EnvId, Control> {
+    if args.len() < params.required.len() {
+        return Err(signal_error(vm, "PROGRAM-ERROR", culprit));
+    }
+    let call_env = vm.envs.extend(closure_env, Vec::new());
+    let mut idx = 0;
+
+    for &name in &params.required {
+        push_var(vm, call_env, name, args[idx]);
+        idx += 1;
+    }
+
+    for opt in &params.optional {
+        let (value, supplied) = if idx < args.len() {
+            let v = args[idx];
+            idx += 1;
+            (v, true)
+        } else {
+            (default_value(vm, opt.default, call_env)?, false)
+        };
+        push_var(vm, call_env, opt.name, value);
+        if let Some(sp) = opt.supplied {
+            push_var(vm, call_env, sp, bool_value(supplied));
+        }
+    }
+
+    // required/optional の先で消費されなかった残り（&rest と &key はここを
+    // 共有する。ANSI 通り `(&rest args &key ...)` の同時使用を許す）。
+    let tail_start = idx;
+
+    if let Some(rest_name) = params.rest {
+        let rest_value = list_from_vec(vm, &args[tail_start..]);
+        push_var(vm, call_env, rest_name, rest_value);
+    }
+
+    if !params.keys.is_empty() {
+        bind_keys(vm, &params.keys, &args[tail_start..], call_env, culprit)?;
+    } else if params.rest.is_none() && tail_start < args.len() {
+        return Err(signal_error(vm, "PROGRAM-ERROR", culprit));
+    }
+
+    Ok(call_env)
+}
+
+/// `tail`（`&rest` と共有する残り引数）をキーワード/値の対として読み、
+/// `keys` に束縛する。奇数個・未知のキーワードはどちらも PROGRAM-ERROR
+/// （`&allow-other-keys` は未対応）。
+fn bind_keys(
+    vm: &mut Vm,
+    keys: &[KeyParam],
+    tail: &[Value],
+    call_env: EnvId,
+    culprit: Value,
+) -> Result<(), Control> {
+    if tail.len() % 2 != 0 {
+        return Err(signal_error(vm, "PROGRAM-ERROR", culprit));
+    }
+    for pair in tail.chunks(2) {
+        let Value::Symbol(_) = pair[0] else {
+            return Err(signal_error(vm, "PROGRAM-ERROR", pair[0]));
+        };
+        if !keys.iter().any(|k| pair[0].is_eq(Value::Symbol(k.keyword))) {
+            return Err(signal_error(vm, "PROGRAM-ERROR", pair[0]));
+        }
+    }
+    for key in keys {
+        let found = tail
+            .chunks(2)
+            .find(|pair| pair[0].is_eq(Value::Symbol(key.keyword)))
+            .map(|pair| pair[1]);
+        let (value, supplied) = match found {
+            Some(v) => (v, true),
+            None => (default_value(vm, key.default, call_env)?, false),
+        };
+        push_var(vm, call_env, key.name, value);
+        if let Some(sp) = key.supplied {
+            push_var(vm, call_env, sp, bool_value(supplied));
+        }
+    }
+    Ok(())
+}
+
+fn push_var(vm: &mut Vm, env: EnvId, name: SymId, value: Value) {
+    vm.envs.get_mut(env).vars.push(VarSlot { name, value });
+}
+
+fn default_value(vm: &mut Vm, default: Option<Value>, env: EnvId) -> Result<Value, Control> {
+    match default {
+        Some(form) => eval1(vm, form, env),
+        None => Ok(Value::NIL),
+    }
+}
+
+fn bool_value(b: bool) -> Value {
+    if b { Value::T } else { Value::NIL }
 }
 
 /// `(lambda params . body)` の `params . body` 部分からクロージャを作る。
@@ -217,21 +321,134 @@ fn make_function(
     let params_form = car(vm, params_and_body)?;
     let body = cdr(vm, params_and_body)?;
     let param_forms = list_to_vec(vm, params_form)?;
-    let mut required = Vec::with_capacity(param_forms.len());
-    for p in param_forms {
-        match p {
-            Value::Symbol(s) => required.push(s),
-            _ => return Err(signal_error(vm, "PROGRAM-ERROR", p)),
-        }
-    }
+    let params = parse_lambda_list(vm, &param_forms)?;
     let func = Function {
         name,
         kind,
-        params: LambdaList { required },
+        params,
         code: Code::Forms(body),
         env,
     };
     Ok(vm.alloc_object(Object::Function(func)))
+}
+
+/// 仮引数リストを `required` → `&optional` → `&rest` → `&key` の順で解析
+/// する。順序違反や `&aux`/`&allow-other-keys` 等の未対応キーワードは
+/// PROGRAM-ERROR にする。
+fn parse_lambda_list(vm: &mut Vm, param_forms: &[Value]) -> Result<LambdaList, Control> {
+    let n = param_forms.len();
+    let mut i = 0;
+
+    let mut required = Vec::new();
+    while i < n && !is_lambda_list_keyword(vm, param_forms[i]) {
+        required.push(expect_symbol(vm, param_forms[i])?);
+        i += 1;
+    }
+
+    let mut optional = Vec::new();
+    if i < n && symbol_named(vm, param_forms[i], "&OPTIONAL") {
+        i += 1;
+        while i < n && !is_lambda_list_keyword(vm, param_forms[i]) {
+            optional.push(parse_optional_param(vm, param_forms[i])?);
+            i += 1;
+        }
+    }
+
+    let mut rest = None;
+    if i < n && symbol_named(vm, param_forms[i], "&REST") {
+        i += 1;
+        let Some(&rest_form) = param_forms.get(i) else {
+            return Err(signal_error(vm, "PROGRAM-ERROR", Value::NIL));
+        };
+        rest = Some(expect_symbol(vm, rest_form)?);
+        i += 1;
+    }
+
+    let mut keys = Vec::new();
+    if i < n && symbol_named(vm, param_forms[i], "&KEY") {
+        i += 1;
+        while i < n && !is_lambda_list_keyword(vm, param_forms[i]) {
+            keys.push(parse_key_param(vm, param_forms[i])?);
+            i += 1;
+        }
+    }
+
+    if i < n {
+        return Err(signal_error(vm, "PROGRAM-ERROR", param_forms[i]));
+    }
+    Ok(LambdaList {
+        required,
+        optional,
+        rest,
+        keys,
+    })
+}
+
+/// シンボルで、名前が `&` から始まるか（`&optional` 等のラムダリスト
+/// キーワード全般を、個別に対応しているかどうかに関わらず検出するため）。
+fn is_lambda_list_keyword(vm: &Vm, v: Value) -> bool {
+    matches!(v, Value::Symbol(s) if vm.heap.symbol(s).name.first() == Some(&'&'))
+}
+
+fn expect_symbol(vm: &mut Vm, v: Value) -> Result<SymId, Control> {
+    match v {
+        Value::Symbol(s) => Ok(s),
+        _ => Err(signal_error(vm, "PROGRAM-ERROR", v)),
+    }
+}
+
+/// `var` または `(var [default [supplied-p]])` を読む。
+fn parse_optional_param(vm: &mut Vm, v: Value) -> Result<OptionalParam, Control> {
+    if let Value::Symbol(s) = v {
+        return Ok(OptionalParam {
+            name: s,
+            default: None,
+            supplied: None,
+        });
+    }
+    let items = list_to_vec(vm, v)?;
+    if items.is_empty() || items.len() > 3 {
+        return Err(signal_error(vm, "PROGRAM-ERROR", v));
+    }
+    let name = expect_symbol(vm, items[0])?;
+    let default = items.get(1).copied();
+    let supplied = match items.get(2) {
+        Some(&sv) => Some(expect_symbol(vm, sv)?),
+        None => None,
+    };
+    Ok(OptionalParam {
+        name,
+        default,
+        supplied,
+    })
+}
+
+/// `var` または `(var [default [supplied-p]])` を読み、キーワードは
+/// `var` の名前から `KEYWORD` パッケージのシンボルとして機械的に導く。
+fn parse_key_param(vm: &mut Vm, v: Value) -> Result<KeyParam, Control> {
+    let (name, default, supplied) = if let Value::Symbol(s) = v {
+        (s, None, None)
+    } else {
+        let items = list_to_vec(vm, v)?;
+        if items.is_empty() || items.len() > 3 {
+            return Err(signal_error(vm, "PROGRAM-ERROR", v));
+        }
+        let name = expect_symbol(vm, items[0])?;
+        let default = items.get(1).copied();
+        let supplied = match items.get(2) {
+            Some(&sv) => Some(expect_symbol(vm, sv)?),
+            None => None,
+        };
+        (name, default, supplied)
+    };
+    let name_chars = vm.heap.symbol(name).name.clone();
+    let keyword = vm.intern(&name_chars, PackageId::KEYWORD).0;
+    Ok(KeyParam {
+        keyword,
+        name,
+        default,
+        supplied,
+    })
 }
 
 /// `(defun name (params) . body)` の暫定実装。ANSI では `defun` は特殊形式
@@ -422,7 +639,7 @@ mod tests {
         let func = Function {
             name: None,
             kind: FunctionKind::Function,
-            params: LambdaList { required: vec![] },
+            params: LambdaList::default(),
             code: Code::Native(native_add_one),
             env: vm.global_env,
         };
@@ -458,6 +675,108 @@ mod tests {
 
         assert!(apply(&mut vm, f, &[]).is_err());
         assert!(apply(&mut vm, f, &[Value::Fixnum(1), Value::Fixnum(2)]).is_err());
+    }
+
+    #[test]
+    fn parse_lambda_list_reads_all_four_sections() {
+        let mut vm = crate::boot::make_vm();
+        let a = vm.make_symbol(&['A']);
+        let b = vm.make_symbol(&['B']);
+        let r = vm.make_symbol(&['R']);
+        let x = vm.make_symbol(&['X']);
+        let optional_kw = vm.intern_str("&OPTIONAL", PackageId::CL_USER);
+        let rest_kw = vm.intern_str("&REST", PackageId::CL_USER);
+        let key_kw = vm.intern_str("&KEY", PackageId::CL_USER);
+
+        let forms = vec![
+            Value::Symbol(a),
+            Value::Symbol(optional_kw),
+            Value::Symbol(b),
+            Value::Symbol(rest_kw),
+            Value::Symbol(r),
+            Value::Symbol(key_kw),
+            Value::Symbol(x),
+        ];
+        let ll = parse_lambda_list(&mut vm, &forms).unwrap();
+        assert_eq!(ll.required, vec![a]);
+        assert_eq!(ll.optional.len(), 1);
+        assert_eq!(ll.optional[0].name, b);
+        assert_eq!(ll.rest, Some(r));
+        assert_eq!(ll.keys.len(), 1);
+        assert_eq!(ll.keys[0].name, x);
+        // キーワードは変数名（X）から機械的に導かれる。
+        assert_eq!(vm.heap.symbol(ll.keys[0].keyword).name.as_ref(), ['X']);
+    }
+
+    #[test]
+    fn parse_lambda_list_rejects_out_of_order_and_unsupported_keywords() {
+        let mut vm = crate::boot::make_vm();
+        let x = vm.make_symbol(&['X']);
+        let optional_kw = vm.intern_str("&OPTIONAL", PackageId::CL_USER);
+        let key_kw = vm.intern_str("&KEY", PackageId::CL_USER);
+        let aux_kw = vm.intern_str("&AUX", PackageId::CL_USER);
+
+        // &key の後に &optional は順序違反。
+        let out_of_order = vec![
+            Value::Symbol(key_kw),
+            Value::Symbol(x),
+            Value::Symbol(optional_kw),
+        ];
+        assert!(parse_lambda_list(&mut vm, &out_of_order).is_err());
+
+        // &aux は未対応。
+        let with_aux = vec![Value::Symbol(x), Value::Symbol(aux_kw)];
+        assert!(parse_lambda_list(&mut vm, &with_aux).is_err());
+    }
+
+    #[test]
+    fn bind_params_optional_uses_default_and_reports_supplied_p() {
+        let mut vm = crate::boot::make_vm();
+        let a = vm.make_symbol(&['A']);
+        let b = vm.make_symbol(&['B']);
+        let bp = vm.make_symbol(&['B', 'P']);
+        let params = LambdaList {
+            required: vec![a],
+            optional: vec![OptionalParam {
+                name: b,
+                default: Some(Value::Fixnum(10)),
+                supplied: Some(bp),
+            }],
+            rest: None,
+            keys: vec![],
+        };
+        let closure_env = vm.global_env;
+
+        let supplied_env = bind_params(
+            &mut vm,
+            &params,
+            &[Value::Fixnum(1), Value::Fixnum(2)],
+            closure_env,
+            Value::NIL,
+        )
+        .unwrap();
+        assert_bound(&vm, supplied_env, b, Value::Fixnum(2));
+        assert_bound(&vm, supplied_env, bp, Value::T);
+
+        let omitted_env = bind_params(
+            &mut vm,
+            &params,
+            &[Value::Fixnum(1)],
+            closure_env,
+            Value::NIL,
+        )
+        .unwrap();
+        assert_bound(&vm, omitted_env, b, Value::Fixnum(10));
+        assert_bound(&vm, omitted_env, bp, Value::NIL);
+    }
+
+    fn assert_bound(vm: &Vm, env: EnvId, sym: SymId, expected: Value) {
+        match crate::env::resolve_var(&vm.envs, env, sym) {
+            crate::env::VarRef::Lexical(e, i) => {
+                assert!(vm.envs.get(e).vars[i].value.is_eq(expected))
+            }
+            crate::env::VarRef::Special(_) => panic!("レキシカルに見つかるはず"),
+        }
     }
 
     #[test]
