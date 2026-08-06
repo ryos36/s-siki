@@ -27,6 +27,14 @@ pub fn boot() -> Vm {
     vm.specials.set(SpecialOp::Macrolet, special::sf_macrolet);
     vm.specials
         .set(SpecialOp::SymbolMacrolet, special::sf_symbol_macrolet);
+    vm.specials.set(
+        SpecialOp::MultipleValueCall,
+        special::sf_multiple_value_call,
+    );
+    vm.specials.set(
+        SpecialOp::MultipleValueProg1,
+        special::sf_multiple_value_prog1,
+    );
     vm.specials.set(SpecialOp::Block, special::sf_block);
     vm.specials
         .set(SpecialOp::ReturnFrom, special::sf_return_from);
@@ -52,6 +60,7 @@ pub fn boot() -> Vm {
     install_builtin(&mut vm, "CONS", builtins::cons_fn);
     install_builtin(&mut vm, "LIST", builtins::list_fn);
     install_builtin(&mut vm, "APPEND", builtins::append_fn);
+    install_builtin(&mut vm, "VALUES", builtins::values_fn);
     install_builtin(&mut vm, "EQ", builtins::eq_fn);
     install_builtin(&mut vm, "NOT", builtins::not_fn);
     install_builtin(&mut vm, "NULL", builtins::null_fn);
@@ -95,10 +104,9 @@ mod tests {
         assert!(vm.heap.symbol(found.unwrap()).function.is_some());
     }
 
-    /// `boot()` が実体を配線している特殊形式（現状 18 個）。
-    /// 残り（multiple-value-call/multiple-value-prog1/progv/locally/the/
-    /// load-time-value/eval-when）は TODO.md の未着手項目で、書くと
-    /// PROGRAM-ERROR がシグナルされる
+    /// `boot()` が実体を配線している特殊形式（現状 20 個）。
+    /// 残り（progv/locally/the/load-time-value/eval-when）は TODO.md の
+    /// 未着手項目で、書くと PROGRAM-ERROR がシグナルされる
     /// （unregistered_special_form_signals_a_program_error 参照）。
     #[test]
     fn currently_wired_specials_are_registered() {
@@ -115,6 +123,8 @@ mod tests {
             SpecialOp::Labels,
             SpecialOp::Macrolet,
             SpecialOp::SymbolMacrolet,
+            SpecialOp::MultipleValueCall,
+            SpecialOp::MultipleValueProg1,
             SpecialOp::Block,
             SpecialOp::ReturnFrom,
             SpecialOp::Tagbody,

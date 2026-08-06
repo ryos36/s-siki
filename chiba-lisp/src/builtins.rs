@@ -42,6 +42,11 @@ pub fn list_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
     Ok(Values::one(list_from_vec(vm, args)))
 }
 
+/// `(values a b ...)`。渡された引数をそのまま多値として返す。
+pub fn values_fn(_vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    Ok(Values::from_vec(args.to_vec()))
+}
+
 /// `(append list tail)`。`list` の cons を複製しながら `tail` の手前まで
 /// 繋げる。逆引用符の `,@` 展開が必要とするのは2引数版のみなので、
 /// Common Lisp 本来の可変長 `append` は未実装。

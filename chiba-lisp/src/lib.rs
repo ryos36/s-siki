@@ -293,6 +293,31 @@ mod tests {
     }
 
     #[test]
+    fn multiple_value_call_flattens_all_values_into_one_arg_list() {
+        let out = run("(multiple-value-call #'+ (values 1 2) (values 3 4))\n");
+        assert!(out.contains("10"), "出力: {out:?}");
+        let out2 = run("(multiple-value-call #'list (values 1 2) 3)\n");
+        assert!(out2.contains("(1 2 3)"), "出力: {out2:?}");
+    }
+
+    #[test]
+    fn multiple_value_prog1_preserves_all_values_of_the_first_form() {
+        // multiple-value-prog1 自体の戻り値は REPL では主値しか見えないので、
+        // multiple-value-call で受けて全部見えることを確かめる。
+        let out = run("(multiple-value-call #'list (multiple-value-prog1 (values 1 2) 999))\n");
+        assert!(out.contains("(1 2)"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn multiple_value_prog1_still_runs_the_remaining_forms_for_effect() {
+        let out = run("(setq x 0)\n(multiple-value-prog1 (values 1 2) (setq x 42))\nx\n");
+        assert!(
+            out.contains("42"),
+            "残りのフォームの副作用が起きるはず: {out:?}"
+        );
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");

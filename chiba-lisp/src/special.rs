@@ -11,7 +11,7 @@ use chiba_lisp_core::env::{
     FunctionRef, VarRef, resolve_block, resolve_function, resolve_tag, resolve_var,
 };
 use chiba_lisp_core::eval::{
-    car, cdr, eval, eval_body, eval1, list_to_vec, make_closure, make_macro, signal_error,
+    apply, car, cdr, eval, eval_body, eval1, list_to_vec, make_closure, make_macro, signal_error,
     symbol_named,
 };
 use chiba_lisp_core::value::{EnvId, SymId, Value};
@@ -313,6 +313,59 @@ pub fn sf_symbol_macrolet(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values
 
     let new_env = vm.envs.extend_symbol_macros(env, bindings);
     eval_body(vm, body, new_env)
+}
+
+// ============================================================
+// 多値（multiple-value-call / multiple-value-prog1）
+// ============================================================
+
+/// `(multiple-value-call function-form arg-form*)`。`function-form` は
+/// 主値だけを関数として使う。各 `arg-form` は多値を評価し、その全部を
+/// 連結した1本の引数列にしてから `function-form` に適用する。
+pub fn sf_multiple_value_call(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let func_form = car(vm, args)?;
+    let rest = cdr(vm, args)?;
+    let arg_forms = list_to_vec(vm, rest)?;
+
+    let func = eval1(vm, func_form, env)?;
+
+    let mark = vm.roots.mark();
+    vm.roots.push_value(func);
+    let result = collect_all_values(vm, &arg_forms, env);
+    vm.roots.truncate(mark);
+    let all_args = result?;
+
+    apply(vm, func, &all_args)
+}
+
+fn collect_all_values(vm: &mut Vm, forms: &[Value], env: EnvId) -> Result<Vec<Value>, Control> {
+    let mut out = Vec::new();
+    for &form in forms {
+        let values = eval(vm, form, env)?;
+        for &v in values.as_slice() {
+            vm.roots.push_value(v);
+            out.push(v);
+        }
+    }
+    Ok(out)
+}
+
+/// `(multiple-value-prog1 first-form form*)`。`first-form` の多値を全部
+/// 保存しておき、残りの `form` を（値を捨てて）順に評価してから、
+/// 保存しておいた `first-form` の多値をそのまま返す。
+pub fn sf_multiple_value_prog1(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let first_form = car(vm, args)?;
+    let rest = cdr(vm, args)?;
+
+    let first_values = eval(vm, first_form, env)?;
+
+    let mark = vm.roots.mark();
+    vm.roots.push_values(first_values.as_slice());
+    let rest_result = eval_body(vm, rest, env);
+    vm.roots.truncate(mark);
+    rest_result?;
+
+    Ok(first_values)
 }
 
 // ============================================================
