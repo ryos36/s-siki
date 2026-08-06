@@ -9,7 +9,7 @@ use crate::object::Object;
 use crate::package::{InternStatus, PackageId, PackageTable};
 use crate::special_op::SpecialTable;
 use crate::symbol::SymbolCell;
-use crate::value::{EnvId, SymId, Value};
+use crate::value::{ConsId, EnvId, SymId, Value};
 
 pub struct Vm {
     pub heap: Heap,
@@ -34,6 +34,12 @@ pub struct Vm {
     pub exits: Vec<ExitPoint>,
     pub next_block: u64,
     pub next_tagbody: u64,
+    /// `load-time-value` が1度だけ評価するためのキャッシュ。キーはその
+    /// 出現そのもの（`(load-time-value form)` の引数リストの cons セル、
+    /// つまりソース上の同じ場所を指す ConsId）。同じ関数本体が何度も
+    /// 呼ばれても、同じ ConsId なのでキャッシュが効く。sweep 未実装のため
+    /// 今は全エントリを常時生存扱いにしている（mark.rs 参照）。
+    pub load_time_values: Vec<(ConsId, Value)>,
 }
 
 impl Vm {
@@ -65,6 +71,7 @@ impl Vm {
             exits: Vec::new(),
             next_block: 0,
             next_tagbody: 0,
+            load_time_values: Vec::new(),
         }
     }
 

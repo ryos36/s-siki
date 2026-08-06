@@ -555,3 +555,100 @@ fn root_pending(vm: &mut Vm, r: &Result<Values, Control>) {
         Err(Control::Go { .. }) => {}
     }
 }
+
+// ============================================================
+// progv / locally / the / eval-when / load-time-value
+// ============================================================
+
+/// `(progv symbols-form values-form . body)`。`symbols-form`/`values-form`
+/// を評価して得たリストで動的束縛を行い、`body` を実行後（正常終了でも
+/// 非局所脱出でも）必ず束縛前の値に戻す。symbols の方が多ければ余りは
+/// 未束縛に、values の方が多ければ余りは捨てる（ANSI の規定通り）。
+pub fn sf_progv(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let symbols_form = car(vm, args)?;
+    let rest1 = cdr(vm, args)?;
+    let values_form = car(vm, rest1)?;
+    let body = cdr(vm, rest1)?;
+
+    let symbols_v = eval1(vm, symbols_form, env)?;
+    let mark = vm.roots.mark();
+    vm.roots.push_value(symbols_v);
+    let values_v = eval1(vm, values_form, env);
+    vm.roots.truncate(mark);
+    let values_v = values_v?;
+
+    let symbol_forms = list_to_vec(vm, symbols_v)?;
+    let mut symbols = Vec::with_capacity(symbol_forms.len());
+    for s in symbol_forms {
+        let Value::Symbol(sym) = s else {
+            return Err(signal_error(vm, "PROGRAM-ERROR", s));
+        };
+        symbols.push(sym);
+    }
+    let values = list_to_vec(vm, values_v)?;
+
+    let saved: Vec<Option<Value>> = symbols.iter().map(|&s| vm.heap.symbol(s).value).collect();
+    for (i, &sym) in symbols.iter().enumerate() {
+        vm.heap.symbol_mut(sym).value = values.get(i).copied();
+    }
+
+    let result = eval_body(vm, body, env);
+
+    for (i, &sym) in symbols.iter().enumerate() {
+        vm.heap.symbol_mut(sym).value = saved[i];
+    }
+
+    result
+}
+
+/// `(locally . body)`。宣言（`declare`）はまだ無いので、実質 `progn` と同じ。
+pub fn sf_locally(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    eval_body(vm, args, env)
+}
+
+/// `(the value-type form)`。型システムが無いので `value-type` は読み捨て、
+/// 型検査はしない（`form` をそのまま評価して返すだけ）。
+pub fn sf_the(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let rest = cdr(vm, args)?;
+    let value_form = car(vm, rest)?;
+    eval(vm, value_form, env)
+}
+
+/// `:execute`（レガシー記法の `eval` も含む）かどうか。
+fn is_execute_situation(vm: &Vm, s: Value) -> bool {
+    symbol_named(vm, s, "EXECUTE") || symbol_named(vm, s, "EVAL")
+}
+
+/// `(eval-when (situation*) . body)`。コンパイラを持たないので
+/// `:compile-toplevel`/`:load-toplevel` に対応する処理系フェーズが無く、
+/// `:execute`（または legacy の `eval`）が含まれるときだけ `body` を
+/// 実行する。
+pub fn sf_eval_when(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let situations_form = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let situations = list_to_vec(vm, situations_form)?;
+
+    if situations.iter().any(|&s| is_execute_situation(vm, s)) {
+        eval_body(vm, body, env)
+    } else {
+        Ok(Values::one(Value::NIL))
+    }
+}
+
+/// `(load-time-value form [read-only-p])`。`form` はソース上のこの出現に
+/// つき1度だけ評価する。`args`（`(form [read-only-p])` の cons セル自身）
+/// の `ConsId` を、同じ出現かどうかの識別に使う（同じ関数本体が何度も
+/// 呼ばれても、辿っている cons セルは同じなので初回の値を使い回せる）。
+/// `read-only-p` は最適化のヒントで、意味は変えないので読み捨てる。
+pub fn sf_load_time_value(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let Value::Cons(key) = args else {
+        return Err(signal_error(vm, "PROGRAM-ERROR", args));
+    };
+    if let Some(&(_, cached)) = vm.load_time_values.iter().find(|(k, _)| *k == key) {
+        return Ok(Values::one(cached));
+    }
+    let form = car(vm, args)?;
+    let value = eval1(vm, form, env)?;
+    vm.load_time_values.push((key, value));
+    Ok(Values::one(value))
+}

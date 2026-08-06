@@ -35,6 +35,12 @@ pub fn boot() -> Vm {
         SpecialOp::MultipleValueProg1,
         special::sf_multiple_value_prog1,
     );
+    vm.specials.set(SpecialOp::Progv, special::sf_progv);
+    vm.specials.set(SpecialOp::Locally, special::sf_locally);
+    vm.specials.set(SpecialOp::The, special::sf_the);
+    vm.specials.set(SpecialOp::EvalWhen, special::sf_eval_when);
+    vm.specials
+        .set(SpecialOp::LoadTimeValue, special::sf_load_time_value);
     vm.specials.set(SpecialOp::Block, special::sf_block);
     vm.specials
         .set(SpecialOp::ReturnFrom, special::sf_return_from);
@@ -104,57 +110,22 @@ mod tests {
         assert!(vm.heap.symbol(found.unwrap()).function.is_some());
     }
 
-    /// `boot()` が実体を配線している特殊形式（現状 20 個）。
-    /// 残り（progv/locally/the/load-time-value/eval-when）は TODO.md の
-    /// 未着手項目で、書くと PROGRAM-ERROR がシグナルされる
-    /// （unregistered_special_form_signals_a_program_error 参照）。
+    /// `boot()` は PAIP の25個の特殊形式すべてに実体を配線している。
+    /// 「symbol の special_op は立っているが実体が無い」場合に評価器が
+    /// panic せず PROGRAM-ERROR をシグナルすることは、chiba-lisp-core 側の
+    /// `special_op_without_a_registered_entity_signals_instead_of_panicking`
+    /// で直接確かめている（ここでは実在の未登録特殊形式が無くなったため
+    /// 同様のテストは持たない）。
     #[test]
     fn currently_wired_specials_are_registered() {
         let vm = boot();
-        for op in [
-            SpecialOp::Quote,
-            SpecialOp::If,
-            SpecialOp::Progn,
-            SpecialOp::Setq,
-            SpecialOp::Function,
-            SpecialOp::Let,
-            SpecialOp::LetStar,
-            SpecialOp::Flet,
-            SpecialOp::Labels,
-            SpecialOp::Macrolet,
-            SpecialOp::SymbolMacrolet,
-            SpecialOp::MultipleValueCall,
-            SpecialOp::MultipleValueProg1,
-            SpecialOp::Block,
-            SpecialOp::ReturnFrom,
-            SpecialOp::Tagbody,
-            SpecialOp::Go,
-            SpecialOp::Catch,
-            SpecialOp::Throw,
-            SpecialOp::UnwindProtect,
-        ] {
+        for op in SpecialOp::ALL {
             assert!(
                 vm.specials.get(op).is_some(),
                 "{} が登録されていない",
                 op.name()
             );
         }
-    }
-
-    #[test]
-    fn unregistered_special_form_signals_a_program_error() {
-        // progv はまだ実体を登録していない。symbol の special_op は
-        // boot::make_vm 側で立っているので、評価器が panic せず
-        // PROGRAM-ERROR をシグナルすることを確かめる。
-        let mut vm = boot();
-        let sym = vm.intern_str("PROGV", PackageId::COMMON_LISP);
-        let form = chiba_lisp_core::eval::list_from_vec(&mut vm, &[Value::Symbol(sym)]);
-        let env = vm.global_env;
-        let err = chiba_lisp_core::eval::eval(&mut vm, form, env).unwrap_err();
-        assert!(matches!(
-            err,
-            chiba_lisp_core::control::Control::Signal { .. }
-        ));
     }
 
     #[test]

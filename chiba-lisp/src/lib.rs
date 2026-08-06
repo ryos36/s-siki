@@ -318,6 +318,52 @@ mod tests {
     }
 
     #[test]
+    fn locally_behaves_like_progn() {
+        let out = run("(locally (+ 1 2) (+ 3 4))\n");
+        assert!(out.contains("7"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn the_ignores_the_type_and_returns_the_value() {
+        let out = run("(the integer (+ 1 2))\n");
+        assert!(out.contains("3"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn eval_when_runs_the_body_for_execute() {
+        let out = run("(eval-when (:execute) (+ 1 2))\n");
+        assert!(out.contains("3"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn eval_when_skips_the_body_without_execute() {
+        // コンパイラを持たないので :compile-toplevel は素通りする。
+        let out = run("(eval-when (:compile-toplevel) (+ 1 2))\n");
+        assert!(out.contains("NIL"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn progv_dynamically_binds_and_then_restores() {
+        let out = run("(progv (list 'x) (list 42) x)\nx\n");
+        assert!(out.contains("42"), "束縛中は見えるはず: {out:?}");
+        assert!(
+            out.contains(";; エラー"),
+            "抜けたら元の未束縛に戻るはず: {out:?}"
+        );
+    }
+
+    #[test]
+    fn load_time_value_evaluates_its_occurrence_only_once() {
+        // f を3回呼んでも counter は1回しか増えない
+        // （同じソース上の出現なのでキャッシュされる）。
+        let out = run(
+            "(setq counter 0)\n(defun next () (setq counter (+ counter 1)) counter)\n(defun f () (load-time-value (next)))\n(f)\n(f)\n(f)\n",
+        );
+        let ones = out.matches("cbcl> 1\n").count();
+        assert_eq!(ones, 3, "3回とも同じキャッシュ値 1 のはず: {out:?}");
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");

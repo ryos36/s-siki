@@ -45,6 +45,13 @@ pub fn mark_all(vm: &mut Vm) {
     // グローバル環境は常に生存する（レキシカルなトップレベルの根）。
     vm.heap.gray.push(GcRef::Env(vm.global_env));
 
+    // load-time-value のキャッシュも常に生存扱いにする（intern 済み
+    // シンボルと同じ理由づけ。sweep 実装時に見直す）。
+    let cached: Vec<Value> = vm.load_time_values.iter().map(|(_, v)| *v).collect();
+    for v in cached {
+        seed(&mut vm.heap.gray, v);
+    }
+
     // 動的に生きている catch のタグも根として登録する（block/tagbody の
     // 識別子は Value を持たないので辿る必要が無い）。
     let catch_tags: Vec<Value> = vm
