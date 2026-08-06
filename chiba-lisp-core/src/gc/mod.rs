@@ -1,5 +1,6 @@
-//! GC（mark-sweep）。第1段階では mark 段階と根の規約だけを実装する。
-//! sweep（解放）は根の規約が固まってから足す。
+//! GC（mark-sweep）。mark（`mark::mark_all`）で到達可能なものに印を付け、
+//! sweep（`Vm::collect` が呼ぶ各アリーナの `sweep`）で印の無い `Live` を
+//! 解放して再利用リストに積む。
 
 pub mod mark;
 mod policy;

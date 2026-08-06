@@ -53,10 +53,15 @@ pub fn values_fn(_vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
 pub fn append_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
     let (a, b) = arg2(vm, args)?;
     let items = list_to_vec(vm, a)?;
+    let mark = vm.roots.mark();
+    vm.roots.push_value(b);
     let mut result = b;
     for item in items.iter().rev() {
+        vm.roots.push_value(*item);
         result = vm.cons(*item, result);
+        vm.roots.push_value(result);
     }
+    vm.roots.truncate(mark);
     Ok(Values::one(result))
 }
 
@@ -143,6 +148,9 @@ mod tests {
         let a = cons_fn(&mut vm, &[Value::Fixnum(1), Value::NIL])
             .unwrap()
             .primary();
+        // a を根に積んでおく（sweep が動くので、次の cons_fn の中の安全点で
+        // 未使用と判定されて b と同じスロットに再利用されるのを防ぐ）。
+        vm.roots.push_value(a);
         let b = cons_fn(&mut vm, &[Value::Fixnum(1), Value::NIL])
             .unwrap()
             .primary();

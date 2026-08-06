@@ -1,7 +1,7 @@
 //! cons セルのアリーナ。
 //!
-//! 解放（sweep）はまだ実装しない。確保は常に新しいスロットを追加する。
-//! sweep を入れる段階で、解放済みスロットの再利用リストをここに足す。
+//! sweep（`sweep`）は mark 済みでない `Live` セルを `Freed` にし、再利用
+//! リストに積む。`alloc` は再利用リストが空でなければそこから返す。
 
 use crate::value::{ConsId, Value};
 
@@ -12,11 +12,11 @@ pub struct Cons {
     pub cdr: Value,
 }
 
-/// アリーナのスロット状態。sweep が入るまでは常に `Live`。
+/// アリーナのスロット状態。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CellState {
     Live,
-    /// StressPoison が sweep 時に置く状態（第1段階では未使用）。
+    /// sweep で解放済み。再利用リストに載っている。
     Freed,
 }
 
@@ -25,6 +25,8 @@ pub struct ConsArena {
     state: Vec<CellState>,
     /// 直近の mark 段階での到達フラグ。collect のたびにリセットされる。
     marked: Vec<bool>,
+    /// sweep が解放したスロットの再利用リスト。
+    free_list: Vec<u32>,
 }
 
 impl ConsArena {
@@ -33,10 +35,18 @@ impl ConsArena {
             cells: Vec::new(),
             state: Vec::new(),
             marked: Vec::new(),
+            free_list: Vec::new(),
         }
     }
 
     pub fn alloc(&mut self, car: Value, cdr: Value) -> ConsId {
+        if let Some(idx) = self.free_list.pop() {
+            let i = idx as usize;
+            self.cells[i] = Cons { car, cdr };
+            self.state[i] = CellState::Live;
+            self.marked[i] = false;
+            return ConsId(idx);
+        }
         let id = ConsId(self.cells.len() as u32);
         self.cells.push(Cons { car, cdr });
         self.state.push(CellState::Live);
@@ -114,6 +124,24 @@ impl ConsArena {
     pub fn marked_count(&self) -> usize {
         self.marked.iter().filter(|m| **m).count()
     }
+
+    /// mark 済みでない `Live` セルを `Freed` にし、再利用リストへ積む。
+    /// 戻り値は今回解放した個数。
+    pub fn sweep(&mut self) -> usize {
+        let mut freed = 0;
+        for i in 0..self.cells.len() {
+            if self.state[i] == CellState::Live && !self.marked[i] {
+                self.state[i] = CellState::Freed;
+                self.cells[i] = Cons {
+                    car: Value::NIL,
+                    cdr: Value::NIL,
+                };
+                self.free_list.push(i as u32);
+                freed += 1;
+            }
+        }
+        freed
+    }
 }
 
 impl Default for ConsArena {
@@ -168,5 +196,30 @@ mod tests {
         a.mark(id);
         a.clear_marks();
         assert!(!a.is_marked(id));
+    }
+
+    #[test]
+    fn sweep_frees_unmarked_live_cells_and_keeps_marked_ones() {
+        let mut a = ConsArena::new();
+        let keep = a.alloc(Value::Fixnum(1), Value::NIL);
+        let drop_me = a.alloc(Value::Fixnum(2), Value::NIL);
+        a.mark(keep);
+        // drop_me は mark しない。
+
+        assert_eq!(a.sweep(), 1);
+        assert!(a.is_live(keep));
+        assert!(!a.is_live(drop_me));
+    }
+
+    #[test]
+    fn alloc_reuses_a_freed_slot() {
+        let mut a = ConsArena::new();
+        let first = a.alloc(Value::Fixnum(1), Value::NIL);
+        a.sweep(); // mark していないので解放される。
+        assert!(!a.is_live(first));
+
+        let second = a.alloc(Value::Fixnum(2), Value::NIL);
+        assert_eq!(second, first, "解放済みスロットを再利用するはず");
+        assert!(a.is_live(second));
     }
 }

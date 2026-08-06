@@ -1,5 +1,6 @@
 //! mark 段階: シャドースタックとパッケージから辿れるものすべてに
-//! 到達フラグを立てる。sweep（解放）はまだ実装しない。
+//! 到達フラグを立てる。sweep（解放）は `gc::policy::Vm::collect` が
+//! mark の直後に行う（cons/object/env の3アリーナ。symbol は対象外）。
 
 use crate::control::ExitKind;
 use crate::function::Code;
@@ -196,6 +197,49 @@ mod tests {
             !vm.heap.cons.is_marked(id),
             "根から辿れない値はマークされないはず"
         );
+    }
+
+    #[test]
+    fn collect_sweeps_unrooted_cons_and_reuses_its_slot() {
+        let mut vm = Vm::new();
+        let orphan = vm.cons(Value::Fixnum(99), Value::NIL);
+        let Value::Cons(orphan_id) = orphan else {
+            unreachable!()
+        };
+        // 根に載せない。
+
+        vm.collect();
+
+        assert!(
+            !vm.heap.cons.is_live(orphan_id),
+            "根から辿れない値は sweep で解放されるはず"
+        );
+
+        let reused = vm.cons(Value::Fixnum(1), Value::NIL);
+        let Value::Cons(reused_id) = reused else {
+            unreachable!()
+        };
+        assert_eq!(reused_id, orphan_id, "解放済みスロットが再利用されるはず");
+    }
+
+    #[test]
+    fn collect_keeps_a_rooted_cons_chain_reusable_and_intact() {
+        let mut vm = Vm::new();
+        let inner = vm.cons(Value::Fixnum(1), Value::NIL);
+        let outer = vm.cons(Value::Fixnum(2), inner);
+        vm.roots.push_value(outer);
+
+        vm.collect();
+
+        let Value::Cons(outer_id) = outer else {
+            unreachable!()
+        };
+        assert!(
+            vm.heap.cons.is_live(outer_id),
+            "根から辿れるので生存するはず"
+        );
+        assert!(matches!(vm.heap.cons.car(outer_id), Value::Fixnum(2)));
+        assert!(matches!(vm.heap.cons.cdr(outer_id), Value::Cons(_)));
     }
 
     #[test]

@@ -18,11 +18,11 @@ pub struct LispString {
     pub chars: Vec<char>,
 }
 
-/// アリーナのスロット状態。sweep が入るまでは常に `Live`。
+/// アリーナのスロット状態。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ObjCellState {
     Live,
-    /// StressPoison が sweep 時に置く状態（第1段階では未使用）。
+    /// sweep で解放済み。再利用リストに載っている。
     Freed,
 }
 
@@ -30,6 +30,8 @@ pub struct ObjArena {
     objs: Vec<Object>,
     state: Vec<ObjCellState>,
     marked: Vec<bool>,
+    /// sweep が解放したスロットの再利用リスト。
+    free_list: Vec<u32>,
 }
 
 impl ObjArena {
@@ -38,10 +40,18 @@ impl ObjArena {
             objs: Vec::new(),
             state: Vec::new(),
             marked: Vec::new(),
+            free_list: Vec::new(),
         }
     }
 
     pub fn alloc(&mut self, o: Object) -> ObjId {
+        if let Some(idx) = self.free_list.pop() {
+            let i = idx as usize;
+            self.objs[i] = o;
+            self.state[i] = ObjCellState::Live;
+            self.marked[i] = false;
+            return ObjId(idx);
+        }
         let id = ObjId(self.objs.len() as u32);
         self.objs.push(o);
         self.state.push(ObjCellState::Live);
@@ -103,6 +113,22 @@ impl ObjArena {
     pub fn marked_count(&self) -> usize {
         self.marked.iter().filter(|m| **m).count()
     }
+
+    /// mark 済みでない `Live` セルを `Freed` にし、再利用リストへ積む。
+    /// 戻り値は今回解放した個数。中身は空文字列に差し替えて捨てる
+    /// （保持していた Rust 側の資源をここで解放する）。
+    pub fn sweep(&mut self) -> usize {
+        let mut freed = 0;
+        for i in 0..self.objs.len() {
+            if self.state[i] == ObjCellState::Live && !self.marked[i] {
+                self.state[i] = ObjCellState::Freed;
+                self.objs[i] = Object::Str(LispString { chars: Vec::new() });
+                self.free_list.push(i as u32);
+                freed += 1;
+            }
+        }
+        freed
+    }
 }
 
 impl Default for ObjArena {
@@ -132,5 +158,30 @@ mod tests {
     fn accessing_out_of_range_id_panics() {
         let a = ObjArena::new();
         a.get(ObjId(0));
+    }
+
+    #[test]
+    fn sweep_frees_unmarked_live_cells_and_keeps_marked_ones() {
+        let mut a = ObjArena::new();
+        let keep = a.alloc(Object::Str(LispString { chars: vec!['a'] }));
+        let drop_me = a.alloc(Object::Str(LispString { chars: vec!['b'] }));
+        a.mark(keep);
+        // drop_me は mark しない。
+
+        assert_eq!(a.sweep(), 1);
+        assert!(a.is_live(keep));
+        assert!(!a.is_live(drop_me));
+    }
+
+    #[test]
+    fn alloc_reuses_a_freed_slot() {
+        let mut a = ObjArena::new();
+        let first = a.alloc(Object::Str(LispString { chars: vec!['a'] }));
+        a.sweep(); // mark していないので解放される。
+        assert!(!a.is_live(first));
+
+        let second = a.alloc(Object::Str(LispString { chars: vec!['b'] }));
+        assert_eq!(second, first, "解放済みスロットを再利用するはず");
+        assert!(a.is_live(second));
     }
 }

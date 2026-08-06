@@ -37,8 +37,9 @@ pub struct Vm {
     /// `load-time-value` が1度だけ評価するためのキャッシュ。キーはその
     /// 出現そのもの（`(load-time-value form)` の引数リストの cons セル、
     /// つまりソース上の同じ場所を指す ConsId）。同じ関数本体が何度も
-    /// 呼ばれても、同じ ConsId なのでキャッシュが効く。sweep 未実装のため
-    /// 今は全エントリを常時生存扱いにしている（mark.rs 参照）。
+    /// 呼ばれても、同じ ConsId なのでキャッシュが効く。cons/object/env の
+    /// sweep は実装済みだが、このキャッシュ自体は対象にしておらず、
+    /// 全エントリを常時生存扱いにしている（mark.rs 参照）。
     pub load_time_values: Vec<(ConsId, Value)>,
 }
 
@@ -75,10 +76,19 @@ impl Vm {
         }
     }
 
-    /// 安全点その1（Alloc）を通してから cons する。
+    /// 安全点その1（Alloc）を通してから cons する。`car`・`cdr` は
+    /// まだどこにも根付いていないかもしれない（呼び出し側が組み立て中の
+    /// 値であることが多い）ので、安全点を通す前に自分で根へ積んでおく
+    /// （sweep が動くようになった今、ここを怠ると安全点で拾われずに
+    /// 解放されうる）。
     pub fn cons(&mut self, car: Value, cdr: Value) -> Value {
+        let mark = self.roots.mark();
+        self.roots.push_value(car);
+        self.roots.push_value(cdr);
         self.safepoint(crate::gc::SafePoint::Alloc);
-        Value::Cons(self.heap.alloc_cons(car, cdr))
+        let id = self.heap.alloc_cons(car, cdr);
+        self.roots.truncate(mark);
+        Value::Cons(id)
     }
 
     pub fn alloc_object(&mut self, o: Object) -> Value {

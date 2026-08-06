@@ -19,18 +19,25 @@ use crate::vm::Vm;
 /// フォームを1個評価して多値を返す。ここが安全点その2（`SafePoint::EvalStep`）。
 /// `form`・`env` を自分の呼び出しの間だけ根に登録するので、呼び出し側が
 /// 個別に `rooted!` する必要はない。
+///
+/// 根への登録は安全点より必ず先に行う。sweep が動くようになった今、
+/// `form` がまだどこにも根付いていない新規構築直後の値だと（bridge の
+/// 変換直後の REPL 入力など）、安全点を先に通すと `form` 自身が mark に
+/// 見つからず sweep で解放されてしまう。
 pub fn eval(vm: &mut Vm, form: Value, env: EnvId) -> Result<Values, Control> {
+    let mark = vm.roots.mark();
+    vm.roots.push_value(form);
+    vm.roots.push_env(env);
+
     vm.safepoint(crate::gc::SafePoint::EvalStep);
 
     vm.depth += 1;
     if vm.depth > vm.max_depth {
         vm.depth -= 1;
+        vm.roots.truncate(mark);
         return Err(signal_error(vm, "CONTROL-ERROR", form));
     }
 
-    let mark = vm.roots.mark();
-    vm.roots.push_value(form);
-    vm.roots.push_env(env);
     let result = eval_inner(vm, form, env);
     vm.roots.truncate(mark);
 
@@ -139,7 +146,13 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
         if symbol_named(vm, op_head, "LAMBDA") {
             let op_rest = vm.heap.cdr(op_c);
             let f = make_closure(vm, None, op_rest, env)?;
-            return eval_call(vm, f, arg_forms, env);
+            // f はまだどこからも辿れない。eval_call の中で引数を評価する間の
+            // 安全点（GC）から守るため、使うまで根に積んでおく。
+            let mark = vm.roots.mark();
+            vm.roots.push_value(f);
+            let result = eval_call(vm, f, arg_forms, env);
+            vm.roots.truncate(mark);
+            return result;
         }
     }
     Err(signal_error(vm, "PROGRAM-ERROR", op))
@@ -217,6 +230,23 @@ fn bind_params(
         return Err(signal_error(vm, "PROGRAM-ERROR", culprit));
     }
     let call_env = vm.envs.extend(closure_env, Vec::new());
+    // call_env はまだどこからも辿れない新規環境なので、この関数の中で
+    // default フォームを評価したり &rest のリストを組み立てたりする間の
+    // 安全点（GC）から明示的に守る。
+    let mark = vm.roots.mark();
+    vm.roots.push_env(call_env);
+    let result = bind_params_inner(vm, params, args, call_env, culprit);
+    vm.roots.truncate(mark);
+    result
+}
+
+fn bind_params_inner(
+    vm: &mut Vm,
+    params: &LambdaList,
+    args: &[Value],
+    call_env: EnvId,
+    culprit: Value,
+) -> Result<EnvId, Control> {
     let mut idx = 0;
 
     for &name in &params.required {
@@ -567,11 +597,21 @@ pub fn list_to_vec(vm: &mut Vm, v: Value) -> Result<Vec<Value>, Control> {
 }
 
 /// `Vec<Value>` から proper list を作る。
+///
+/// sweep が動くようになった後は、`items` の要素も直前の `cons` の結果も
+/// 安全点（GC）から守る必要がある。`items` はまだ処理していない後ろの
+/// 要素も含めて最初に丸ごと根へ積んでおく（1歩ずつ積むだけだと、まだ
+/// 訪れていない要素が先の cons の安全点で解放されうる）。呼び出し側が
+/// 既に守っている場合も二重に積むだけで害はない。
 pub fn list_from_vec(vm: &mut Vm, items: &[Value]) -> Value {
+    let mark = vm.roots.mark();
+    vm.roots.push_values(items);
     let mut result = Value::NIL;
     for &item in items.iter().rev() {
         result = vm.cons(item, result);
+        vm.roots.push_value(result);
     }
+    vm.roots.truncate(mark);
     result
 }
 
@@ -580,8 +620,12 @@ pub fn list_from_vec(vm: &mut Vm, items: &[Value]) -> Value {
 /// `vm.signal_error` 一箇所に集約しておく（中身を後で差し替えられるように）。
 pub fn signal_error(vm: &mut Vm, kind: &str, detail: Value) -> Control {
     let kind_sym = Value::Symbol(vm.intern_str(kind, PackageId::KEYWORD));
+    let mark = vm.roots.mark();
+    vm.roots.push_value(detail);
     let tail = vm.cons(detail, Value::NIL);
+    vm.roots.push_value(tail);
     let condition = vm.cons(kind_sym, tail);
+    vm.roots.truncate(mark);
     Control::Signal { condition }
 }
 
@@ -629,6 +673,7 @@ mod tests {
         let sym = vm.make_symbol(&['M', 'Y', 'O', 'P']);
         vm.heap.symbol_mut(sym).special_op = Some(SpecialOp::If);
         let arg = vm.cons(Value::Fixnum(99), Value::NIL);
+        vm.roots.push_value(arg);
         let form = vm.cons(Value::Symbol(sym), arg);
 
         let env = vm.global_env;
@@ -687,7 +732,9 @@ mod tests {
         let x = vm.make_symbol(&['X']);
         // 本体: x（そのまま返す）。
         let body = vm.cons(Value::Symbol(x), Value::NIL);
+        vm.roots.push_value(body);
         let params = vm.cons(Value::Symbol(x), Value::NIL);
+        vm.roots.push_value(params);
         let params_and_body = vm.cons(params, body);
         let env = vm.global_env;
         let f = make_closure(&mut vm, None, params_and_body, env).unwrap();
@@ -701,7 +748,9 @@ mod tests {
         let mut vm = crate::boot::make_vm();
         let x = vm.make_symbol(&['X']);
         let body = vm.cons(Value::Symbol(x), Value::NIL);
+        vm.roots.push_value(body);
         let params = vm.cons(Value::Symbol(x), Value::NIL);
+        vm.roots.push_value(params);
         let params_and_body = vm.cons(params, body);
         let env = vm.global_env;
         let f = make_closure(&mut vm, None, params_and_body, env).unwrap();
@@ -819,12 +868,17 @@ mod tests {
         let lambda_sym = vm.intern_str("LAMBDA", PackageId::COMMON_LISP);
         let x = vm.make_symbol(&['X']);
         let body = vm.cons(Value::Symbol(x), Value::NIL);
+        vm.roots.push_value(body);
         let params = vm.cons(Value::Symbol(x), Value::NIL);
+        vm.roots.push_value(params);
         let lambda_form = {
             let params_and_body = vm.cons(params, body);
+            vm.roots.push_value(params_and_body);
             vm.cons(Value::Symbol(lambda_sym), params_and_body)
         };
+        vm.roots.push_value(lambda_form);
         let call_args = vm.cons(Value::Fixnum(5), Value::NIL);
+        vm.roots.push_value(call_args);
         let call_form = vm.cons(lambda_form, call_args);
 
         let env = vm.global_env;

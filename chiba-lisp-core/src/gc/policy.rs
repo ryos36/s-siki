@@ -38,10 +38,16 @@ impl Vm {
         }
     }
 
-    /// mark 段階のみ。第1段階には sweep が無いので何も解放しない
-    /// （到達性の計算と検証だけを行う）。
+    /// mark してから sweep する。cons・object・env の3アリーナは
+    /// mark 済みでない Live セルを解放して再利用リストに積む。シンボルは
+    /// intern 済みなら常に生存扱いという既存の簡略化があるため sweep の
+    /// 対象にしていない（uninterned の gensym シンボルだけが理論上の
+    /// 対象だが、実利が薄いため見送っている）。
     pub fn collect(&mut self) {
         crate::gc::mark::mark_all(self);
+        self.heap.cons.sweep();
+        self.heap.objs.sweep();
+        self.envs.sweep();
         self.heap.stats.cycles += 1;
         self.heap.stats.marked_cons = self.heap.cons.marked_count();
         self.heap.stats.marked_syms = self.heap.syms.marked_count();

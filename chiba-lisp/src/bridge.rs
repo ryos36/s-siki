@@ -43,22 +43,30 @@ pub fn sexp_to_value(vm: &mut Vm, sexp: &Sexp) -> Result<Value, String> {
         }
         Sexp::Char(c) => Ok(Value::Char(*c)),
         Sexp::List(items) => {
-            // 末尾から cons していく。途中の Value はローカル変数のままだが、
-            // sweep が無い第3段階では GC で失われる実害が無いので、根への
-            // 登録は簡略化している（sweep を実装する段階で見直す）。
+            // 末尾から cons していく。sweep が動くので、途中の Value は
+            // 次の cons の安全点（GC）から守るためその場で根に積む。
+            let mark = vm.roots.mark();
             let mut result = Value::NIL;
             for item in items.iter().rev() {
                 let v = sexp_to_value(vm, item)?;
+                vm.roots.push_value(v);
                 result = vm.cons(v, result);
+                vm.roots.push_value(result);
             }
+            vm.roots.truncate(mark);
             Ok(result)
         }
         Sexp::Dotted(items, tail) => {
+            let mark = vm.roots.mark();
             let mut result = sexp_to_value(vm, tail)?;
+            vm.roots.push_value(result);
             for item in items.iter().rev() {
                 let v = sexp_to_value(vm, item)?;
+                vm.roots.push_value(v);
                 result = vm.cons(v, result);
+                vm.roots.push_value(result);
             }
+            vm.roots.truncate(mark);
             Ok(result)
         }
         Sexp::Backquote(inner) => {

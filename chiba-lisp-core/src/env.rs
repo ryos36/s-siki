@@ -56,80 +56,118 @@ impl Env {
     }
 }
 
+/// アリーナのスロット状態。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EnvCellState {
+    Live,
+    /// sweep で解放済み。再利用リストに載っている。
+    Freed,
+}
+
 pub struct EnvArena {
     envs: Vec<Env>,
+    state: Vec<EnvCellState>,
+    /// sweep が解放したスロットの再利用リスト。
+    free_list: Vec<u32>,
 }
 
 impl EnvArena {
     pub fn new() -> EnvArena {
-        EnvArena { envs: Vec::new() }
+        EnvArena {
+            envs: Vec::new(),
+            state: Vec::new(),
+            free_list: Vec::new(),
+        }
+    }
+
+    /// `env` を新規スロットとして確保するか、再利用リストの空きに入れる。
+    fn push_env(&mut self, env: Env) -> EnvId {
+        if let Some(idx) = self.free_list.pop() {
+            let i = idx as usize;
+            self.envs[i] = env;
+            self.state[i] = EnvCellState::Live;
+            return EnvId(idx);
+        }
+        let id = EnvId(self.envs.len() as u32);
+        self.envs.push(env);
+        self.state.push(EnvCellState::Live);
+        id
     }
 
     /// 空の環境を作る（`parent` はレキシカルに外側を指す。トップレベルは `None`）。
     pub fn alloc(&mut self, parent: Option<EnvId>) -> EnvId {
-        let id = EnvId(self.envs.len() as u32);
-        self.envs.push(Env::empty(parent));
-        id
+        self.push_env(Env::empty(parent))
     }
 
     /// `parent` を親とし、`bindings` を変数として持つ環境を作る
     /// （`let`/`let*`/ラムダ呼び出しの引数束縛に使う）。
     pub fn extend(&mut self, parent: EnvId, bindings: Vec<(SymId, Value)>) -> EnvId {
-        let id = EnvId(self.envs.len() as u32);
         let vars = bindings
             .into_iter()
             .map(|(name, value)| VarSlot { name, value })
             .collect();
         let mut env = Env::empty(Some(parent));
         env.vars = vars;
-        self.envs.push(env);
-        id
+        self.push_env(env)
     }
 
     /// `parent` を親とし、1個の block 名だけを持つ環境を作る（`block` 用）。
     pub fn extend_block(&mut self, parent: EnvId, name: SymId, id: BlockId) -> EnvId {
-        let new_id = EnvId(self.envs.len() as u32);
         let mut env = Env::empty(Some(parent));
         env.blocks.push((name, id));
-        self.envs.push(env);
-        new_id
+        self.push_env(env)
     }
 
     /// `parent` を親とし、`tags` を go タグとして持つ環境を作る（`tagbody` 用）。
     pub fn extend_tags(&mut self, parent: EnvId, tags: Vec<(Value, TagId)>) -> EnvId {
-        let new_id = EnvId(self.envs.len() as u32);
         let mut env = Env::empty(Some(parent));
         env.tags = tags;
-        self.envs.push(env);
-        new_id
+        self.push_env(env)
     }
 
     /// `parent` を親とし、`bindings` を関数として持つ環境を作る
     /// （`flet`/`labels`/`macrolet` 用）。
     pub fn extend_functions(&mut self, parent: EnvId, bindings: Vec<(SymId, Value)>) -> EnvId {
-        let new_id = EnvId(self.envs.len() as u32);
         let mut env = Env::empty(Some(parent));
         env.functions = bindings;
-        self.envs.push(env);
-        new_id
+        self.push_env(env)
     }
 
     /// `parent` を親とし、`bindings` をシンボルマクロとして持つ環境を作る
     /// （`symbol-macrolet` 用）。
     pub fn extend_symbol_macros(&mut self, parent: EnvId, bindings: Vec<(SymId, Value)>) -> EnvId {
-        let new_id = EnvId(self.envs.len() as u32);
         let mut env = Env::empty(Some(parent));
         env.symbol_macros = bindings;
-        self.envs.push(env);
-        new_id
+        self.push_env(env)
+    }
+
+    fn index(&self, id: EnvId) -> usize {
+        id.0 as usize
+    }
+
+    /// 環境が生存しているか（sweep で解放されていないか）。範囲外は false。
+    pub fn is_live(&self, id: EnvId) -> bool {
+        self.state
+            .get(self.index(id))
+            .is_some_and(|s| *s == EnvCellState::Live)
+    }
+
+    fn assert_live(&self, id: EnvId) {
+        assert!(
+            self.is_live(id),
+            "解放済み・存在しない環境を参照した: {id:?}"
+        );
     }
 
     pub fn get(&self, id: EnvId) -> &Env {
-        &self.envs[id.0 as usize]
+        self.assert_live(id);
+        &self.envs[self.index(id)]
     }
 
     pub fn get_mut(&mut self, id: EnvId) -> &mut Env {
-        &mut self.envs[id.0 as usize]
+        self.assert_live(id);
+        let i = self.index(id);
+        &mut self.envs[i]
     }
 
     pub fn len(&self) -> usize {
@@ -155,6 +193,21 @@ impl EnvArena {
 
     pub fn is_marked(&self, id: EnvId) -> bool {
         self.envs[id.0 as usize].marked
+    }
+
+    /// mark 済みでない `Live` 環境を `Freed` にし、再利用リストへ積む。
+    /// 戻り値は今回解放した個数。
+    pub fn sweep(&mut self) -> usize {
+        let mut freed = 0;
+        for i in 0..self.envs.len() {
+            if self.state[i] == EnvCellState::Live && !self.envs[i].marked {
+                self.state[i] = EnvCellState::Freed;
+                self.envs[i] = Env::empty(None);
+                self.free_list.push(i as u32);
+                freed += 1;
+            }
+        }
+        freed
     }
 }
 
@@ -349,5 +402,37 @@ mod tests {
             resolve_function(&envs, env, other),
             FunctionRef::Global
         ));
+    }
+
+    #[test]
+    fn sweep_frees_unmarked_live_envs_and_keeps_marked_ones() {
+        let mut envs = EnvArena::new();
+        let root = envs.alloc(None);
+        let keep = envs.alloc(Some(root));
+        let drop_me = envs.alloc(Some(root));
+        // 実際の Vm では global_env が常に mark されるのにならい、root も
+        // mark しておく。drop_me だけ mark しない。
+        envs.mark(root);
+        envs.mark(keep);
+
+        assert_eq!(envs.sweep(), 1);
+        assert!(envs.is_live(root));
+        assert!(envs.is_live(keep));
+        assert!(!envs.is_live(drop_me));
+    }
+
+    #[test]
+    fn alloc_reuses_a_freed_env_slot() {
+        let mut envs = EnvArena::new();
+        let root = envs.alloc(None);
+        envs.mark(root);
+        let first = envs.alloc(Some(root));
+        envs.sweep(); // first は mark していないので解放される。root は残る。
+        assert!(envs.is_live(root));
+        assert!(!envs.is_live(first));
+
+        let second = envs.alloc(Some(root));
+        assert_eq!(second, first, "解放済みスロットを再利用するはず");
+        assert!(envs.is_live(second));
     }
 }
