@@ -11,28 +11,36 @@
 - **数値基数**: `0x`/`0b`/`0o`（C 風）と `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。値は `Int` 格納・出力は 10 進。
 - **Scheme 固有構文の拒否**: `#t` `#f` `#nil` はパースエラーになる。`#(`（ベクタ）`#\`（文字）は ANSI Common Lisp の標準構文なので受理する。
 - **printer**: Common Lisp 風出力。read の後に print し、その結果を再び read する往復一致を確認。
-- **エラーも S式**: `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`。複数はタグなしで `((:error ...) (:error ...) ...)`。
-- **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。read → bridge → eval → print。
-- **eval（評価器）**: `chiba-lisp-core`（値・ヒープ・GC・シンボル・パッケージ・環境・制御の型）＋ `chiba-lisp`（特殊形式・組み込み関数・橋渡し）の2層構成。arena + シャドースタックによる GC 根管理（mark 段階まで。sweep は未実装）。特殊形式 `quote` `if` `progn` `setq` `function` `let` `let*` `block` `return-from` `tagbody` `go` `catch` `throw` `unwind-protect` と、演算子位置の `(lambda ...)` 即時呼び出しに対応。非局所脱出は `Vm::exits` で動的な有効性を判定する（block/tagbody を抜けた後にクロージャ越しに参照すると control-error）。`defun` で名前付き関数（再帰も可）、`defmacro` でマクロを定義できる（引数を評価せず展開結果を呼び出し元の環境で評価し直す）。組み込み: `+ - * / < > <= >= =`、`car cdr cons list eq not null atom consp symbolp funcall`。`(defun fact (n) (if (< n 2) 1 (* n (fact (- n 1)))))` → `(fact 10)` が `3628800`、`(defmacro my-unless (test then) (list 'if test nil then))` のようなマクロも書ける。
-- **逆引用符**: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開し、評価器で使えるようにした。`` `(if ,test nil ,then) `` のように defmacro の本体を書ける。`,@` の展開には組み込み関数 `append`（2引数版のみ）を追加した。ネストしたバッククォート（二重の `` ` ``）は深さの区別が未実装のためエラーにする。
-- **テスト**: `cargo test --workspace` で 177 件（chiba-s-siki 50・chiba-lisp-core 67・chiba-lisp 60）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
-- **配布**: chiba-s-siki を crates.io に公開済み（v0.3.0）。https://crates.io/crates/chiba-s-siki
+- **エラーも S式**: `(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))`。`:line`/`:col` は1始まり。EOF は `:found nil`。複数はタグなしで `((:error ...) (:error ...) ...)`。`:expected` の各候補は chumsky の `RichPattern` 表示が持つ単引用符を剥がしてあるので、printer の二重引用符と合わさって二重クォートにはならない。
+- **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。read → bridge → eval → print。閉じていない括弧などで1行に収まらない入力は、閉じるまで次の行を読み足す（reader のエラーが `:found nil` のときだけ）。
+- **ファイル実行**: `cbcl ファイルパス` でファイル中の全フォームを順に評価する（`read_all` を使う）。
+- **eval（評価器）**: `chiba-lisp-core`（値・ヒープ・GC・シンボル・パッケージ・環境・制御の型）＋ `chiba-lisp`（特殊形式・組み込み関数・橋渡し）の2層構成。PAIP の25個の特殊形式が揃った: `quote` `function` `setq` `if` `block` `return-from` `tagbody` `go` `catch` `throw` `let` `let*` `symbol-macrolet` `flet` `labels` `macrolet` `multiple-value-call` `multiple-value-prog1` `progn` `progv` `unwind-protect` `locally` `the` `load-time-value` `eval-when`。加えて `defun`/`defmacro`（再帰・マクロ展開）、`handler-bind`/`handler-case`（コンディション処理。`restart-case` は未対応）、演算子位置の `(lambda ...)` 即時呼び出しに対応。
+  - ラムダリストは `&optional`（デフォルト値・supplied-p）/`&rest`/`&key`（未知キーワード拒否）まで対応。`&aux`・明示的キーワード指定 `((:kw var) ...)` は未対応。
+  - `flet`/`labels`/`macrolet` はレキシカルな関数の名前空間（`Env.functions`）を使う。`symbol-macrolet` は変数と同じ環境チェーンを1段ずつ揃って辿るので、内側の `let` が外側のシンボルマクロを正しく隠す。`symbol-macrolet` の名前への `setq` は setf の仕組みが無いため未対応。
+  - `handler-bind`/`handler-case` は ANSI では特殊形式ではなくマクロだが、defmacro で書ける prelude 機構がまだ無いので `defun`/`defmacro` と同じ理由で直書きしてある。型の一致判定は CLOS の階層が無いため、`ERROR`/`CONDITION`/`T` を万能一致、それ以外はコンディションの `:kind` と型指定子の名前が一致するかだけで見る簡易版。
+  - 非局所脱出は `Vm::exits` で動的な有効性を判定する（block/tagbody を抜けた後にクロージャ越しに参照すると control-error）。special_op は立っているが実体が未登録の特殊形式を書くと、panic ではなく PROGRAM-ERROR がシグナルされる。
+  - 逆引用符: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開する。`,@` の展開には組み込み関数 `append`（2引数版のみ）を使う。ネストしたバッククォート（二重の `` ` ``）は深さの区別が未実装のためエラーにする。
+  - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
+- **GC**: mark-sweep。cons・object・env の3アリーナは mark 済みでない `Live` セルを sweep で解放し、再利用リストに積む。symbol は intern 済みなら常に生存扱いという簡略化があるため sweep の対象外（gensym した uninterned シンボルだけが理論上の対象だが見送っている）。`gc-stress` フィーチャで全安全点に全 GC を強制できる。
+- **テスト**: `cargo test --workspace` で 229 件（chiba-s-siki 52・chiba-lisp-core 82・chiba-lisp 95）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
+- **配布**: chiba-s-siki を crates.io に公開済み（v0.3.0）。https://crates.io/crates/chiba-s-siki。今回 reader エラーに `:line`/`:col` を追加したがバージョンは未更新（公開判断は別途）。
 
 ## やるべきこと（優先順位・要相談）
 
-1. **関数の局所束縛とラムダリスト全体**: `flet` `labels` `macrolet` `symbol-macrolet`、`&optional` `&rest` `&key`。ここまでで PAIP の25個の特殊形式が揃う。
-2. **多値**: `multiple-value-call` `multiple-value-prog1`、`progv` `locally` `the` `eval-when` `load-time-value`。
-3. **GC の sweep**: 今は mark のみで何も解放しない。
-4. **コンディションシステム**: `handler-bind` `handler-case` `restart-case` など。今のエラーは `(:kind detail)` 相当の軽量な値のみ。
-5. **エラーの可読性**: reader の `:expected` の二重クォート除去、`:line :col` 化、分かりやすい文言。
-6. **ツール**: ファイル実行（`.lisp` を読む。`chiba_s_siki::read_all` は既にある）、REPL 改善（履歴・複数行入力）。
+1. **コンディションシステムの残り**: `restart-case`/`invoke-restart`。今は `handler-bind`/`handler-case` のみ。
+2. **CLOS 相当の型階層**: 今のコンディション型一致は名前比較のみ（`ERROR`/`CONDITION`/`T` が万能一致）。構造化されたコンディション型・クラス階層は無い。
+3. **prelude 機構**: `defun`/`defmacro`/`handler-bind`/`handler-case`/`(lambda ...)` は本来マクロで書けるものだが、defmacro で定義した prelude を起動時に読み込む仕組みがまだ無く、chiba-lisp-core に直書きしてある。
+4. **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
+5. **REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
+6. **エラー文言**: chumsky のエラー文言が素っ気ない／英語のまま。
 
 ## 懸念・注意
 
 - ネストしたバッククォート（`` ``x``` のような二重の逆引用符）は、内側の `,`/`,@` がどちらのバッククォートに属するかを深さで区別する必要があり未対応（エラーになる）。
-- `:expected` が `"'x'"` と二重クォートで出る（chumsky の `RichPattern` 表示のまま）。意味は正しいが読みにくい。
-- chumsky のエラー文言が素っ気ない／英語。
+- `&aux`・`&key` の明示的キーワード指定 `((:kw var) ...)` は未対応（エラーになる）。
+- `symbol-macrolet` の名前への `setq` は setf の仕組みが無いため未対応（PROGRAM-ERROR）。
+- `handler-bind` は ANSI の「ハンドラ実行中は自分自身より内側のハンドラを無効にする」という取り決めまでは実装していない。同じ型のコンディションをハンドラの中で signal し直すと自分自身に再度一致しうる。
+- コンディション型の一致判定は名前比較のみ（CLOS の型階層は無い）。
 - 複数エラー（タグなしリスト）の経路は未テスト。
-- GC は mark のみ（sweep 未実装）なので、実際にはメモリが解放されない。
-- `(lambda ...)` を演算子位置に直接書いたときの評価と `defun`/`defmacro` は、本来どちらもマクロ展開（`(lambda ...) ≡ (function (lambda ...))`、`defun`/`defmacro` 自身もマクロ）だが、`chiba-lisp-core::eval` に暫定的な特別扱いとして直書きしてある。`defmacro` は使えるようになったので、いずれ LAMBDA/DEFUN/DEFMACRO をこの機構で書き直して直書きを消せる（今回はやっていない。派生作業として備忘に留める）。
+- `(lambda ...)` を演算子位置に直接書いたときの評価と `defun`/`defmacro`/`handler-bind`/`handler-case` は、本来どちらもマクロ展開だが、`chiba-lisp-core::eval` に暫定的な特別扱いとして直書きしてある（prelude 機構が無いため）。
 - `target/` と `_DELETE/` は `.gitignore` 済み。画像類は保全のため commit に含む。
