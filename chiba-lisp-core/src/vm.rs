@@ -41,6 +41,12 @@ pub struct Vm {
     /// sweep は実装済みだが、このキャッシュ自体は対象にしておらず、
     /// 全エントリを常時生存扱いにしている（mark.rs 参照）。
     pub load_time_values: Vec<(ConsId, Value)>,
+    /// `handler-bind`/`handler-case` が積むハンドラフレームのスタック。
+    /// フレーム1個が1つの `handler-bind`（または `handler-case` が内部で
+    /// 合成するそれ相当のもの）に対応し、中身は
+    /// `(コンディション型指定子, ハンドラ関数)` の並び。`signal_error` が
+    /// 内側のフレームから順に一致するハンドラを探して呼ぶ。
+    pub handlers: Vec<Vec<(Value, Value)>>,
 }
 
 impl Vm {
@@ -73,6 +79,7 @@ impl Vm {
             next_block: 0,
             next_tagbody: 0,
             load_time_values: Vec::new(),
+            handlers: Vec::new(),
         }
     }
 

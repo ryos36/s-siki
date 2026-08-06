@@ -53,6 +53,19 @@ pub fn mark_all(vm: &mut Vm) {
         seed(&mut vm.heap.gray, v);
     }
 
+    // handler-bind/handler-case が積んでいるハンドラフレームも常に生存
+    // 扱いにする（動的に生きている間、型指定子・ハンドラ関数のどちらも
+    // 他から辿れるとは限らないため）。
+    let handler_values: Vec<Value> = vm
+        .handlers
+        .iter()
+        .flatten()
+        .flat_map(|&(t, f)| [t, f])
+        .collect();
+    for v in handler_values {
+        seed(&mut vm.heap.gray, v);
+    }
+
     // 動的に生きている catch のタグも根として登録する（block/tagbody の
     // 識別子は Value を持たないので辿る必要が無い）。
     let catch_tags: Vec<Value> = vm

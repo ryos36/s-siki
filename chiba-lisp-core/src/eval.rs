@@ -7,7 +7,7 @@
 //! chiba-lisp 側が `SpecialFn` として `vm.specials` に登録する。ここにあるのは
 //! ディスパッチそのものと、特殊形式の実装が共通して使う下請け関数。
 
-use crate::control::Control;
+use crate::control::{Control, ExitKind};
 use crate::env::VarSlot;
 use crate::function::{Code, Function, FunctionKind, KeyParam, LambdaList, OptionalParam};
 use crate::object::Object;
@@ -109,6 +109,16 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
         }
         if symbol_named(vm, op, "DEFMACRO") {
             return defmacro_bootstrap(vm, arg_forms, env);
+        }
+        // handler-bind/handler-case も、ANSI では特殊形式ではなく
+        // マクロ（handler-bind の上に定義できる）だが、defmacro で
+        // 書けるようになる prelude 機構がまだ無いのでここに直書きしてある。
+        // 詳細は eval_handler_bind/eval_handler_case のコメントを参照。
+        if symbol_named(vm, op, "HANDLER-BIND") {
+            return eval_handler_bind(vm, arg_forms, env);
+        }
+        if symbol_named(vm, op, "HANDLER-CASE") {
+            return eval_handler_case(vm, arg_forms, env);
         }
         // レキシカルな関数束縛（flet/labels/macrolet）を先に見る。無ければ
         // 今まで通りグローバルの関数セルを見る。マクロかどうかは、グローバル
@@ -548,6 +558,119 @@ fn defmacro_bootstrap(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Co
     Ok(Values::one(name_v))
 }
 
+/// `(handler-bind ((type handler-form)*) . body)` の暫定実装。
+/// handler-bind 自体は ANSI では特殊形式ではなくマクロだが、defmacro で
+/// 書けるようになる prelude 機構がまだ無いので、DEFUN/DEFMACRO と同じ
+/// 理由でここに直書きしてある。`type` は評価しない（型指定子はリテラルの
+/// シンボル）。`handler-form` は評価して関数値にする（`#'foo` や
+/// `(lambda (c) ...)` 等）。
+fn eval_handler_bind(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let bindings_form = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let binding_forms = list_to_vec(vm, bindings_form)?;
+
+    let mark = vm.roots.mark();
+    let result = eval_handler_bindings(vm, &binding_forms, env);
+    vm.roots.truncate(mark);
+    let handlers = result?;
+
+    vm.handlers.push(handlers);
+    let body_result = eval_body(vm, body, env);
+    vm.handlers.pop();
+    body_result
+}
+
+fn eval_handler_bindings(
+    vm: &mut Vm,
+    binding_forms: &[Value],
+    env: EnvId,
+) -> Result<Vec<(Value, Value)>, Control> {
+    let mut handlers = Vec::with_capacity(binding_forms.len());
+    for &b in binding_forms {
+        let type_designator = car(vm, b)?;
+        let rest = cdr(vm, b)?;
+        let handler_form = car(vm, rest)?;
+        let handler_fn = eval1(vm, handler_form, env)?;
+        vm.roots.push_value(type_designator);
+        vm.roots.push_value(handler_fn);
+        handlers.push((type_designator, handler_fn));
+    }
+    Ok(handlers)
+}
+
+/// `(handler-case protected-form (type (var) . body)*)` の暫定実装。
+/// handler-bind と block/return-from の合成として組み立てる（多くの CL
+/// 実装が handler-case を実際にこの形で handler-bind の上に定義している）。
+/// 節ごとに `(var) (return-from <block> (progn . body))` というクロージャを
+/// 作って vm.handlers に積み、一致したハンドラの中の return-from が
+/// ここで確立した block まで非局所脱出して節の結果を返す。
+fn eval_handler_case(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let protected = car(vm, args)?;
+    let clauses_form = cdr(vm, args)?;
+    let clause_forms = list_to_vec(vm, clauses_form)?;
+
+    let block_sym = vm.gensym("HANDLER-CASE-BLOCK-");
+    let block_id = vm.new_block_id();
+    let benv = vm.envs.extend_block(env, block_sym, block_id);
+
+    let mark = vm.roots.mark();
+    vm.roots.push_env(benv);
+    let result = build_handler_case_handlers(vm, &clause_forms, block_sym, benv);
+    vm.roots.truncate(mark);
+    let handlers = result?;
+
+    vm.handlers.push(handlers);
+    let depth = vm.push_exit(ExitKind::Block(block_id));
+    let body_result = eval(vm, protected, benv);
+    vm.exits.truncate(depth);
+    vm.handlers.pop();
+
+    match body_result {
+        Err(Control::Return { block, values }) if block == block_id => Ok(values),
+        other => other,
+    }
+}
+
+fn build_handler_case_handlers(
+    vm: &mut Vm,
+    clause_forms: &[Value],
+    block_sym: SymId,
+    benv: EnvId,
+) -> Result<Vec<(Value, Value)>, Control> {
+    let return_from_sym = vm.intern_str("RETURN-FROM", PackageId::COMMON_LISP);
+    let progn_sym = vm.intern_str("PROGN", PackageId::COMMON_LISP);
+
+    let mut handlers = Vec::with_capacity(clause_forms.len());
+    for &clause in clause_forms {
+        let type_designator = car(vm, clause)?;
+        let rest = cdr(vm, clause)?;
+        let params_form = car(vm, rest)?;
+        let clause_body = cdr(vm, rest)?;
+
+        let progn_form = vm.cons(Value::Symbol(progn_sym), clause_body);
+        vm.roots.push_value(progn_form);
+        let return_form = list_from_vec(
+            vm,
+            &[
+                Value::Symbol(return_from_sym),
+                Value::Symbol(block_sym),
+                progn_form,
+            ],
+        );
+        vm.roots.push_value(return_form);
+        let handler_body = vm.cons(return_form, Value::NIL);
+        vm.roots.push_value(handler_body);
+        let handler_params_and_body = vm.cons(params_form, handler_body);
+        vm.roots.push_value(handler_params_and_body);
+        let handler_fn = make_closure(vm, None, handler_params_and_body, benv)?;
+        vm.roots.push_value(type_designator);
+        vm.roots.push_value(handler_fn);
+
+        handlers.push((type_designator, handler_fn));
+    }
+    Ok(handlers)
+}
+
 /// `v` が `name`（大文字小文字そのまま比較）というシンボルかどうか。
 pub fn symbol_named(vm: &Vm, v: Value, name: &str) -> bool {
     match v {
@@ -615,9 +738,11 @@ pub fn list_from_vec(vm: &mut Vm, items: &[Value]) -> Value {
     result
 }
 
-/// エラーを `Control::Signal` にする。本格的なコンディションシステムは
-/// 第7段階で作る。今は `(:kind detail)` 相当の軽量な cons に留め、
-/// `vm.signal_error` 一箇所に集約しておく（中身を後で差し替えられるように）。
+/// エラーを `Control::Signal` にする。コンディションは今も `(:kind
+/// detail)` 相当の軽量な cons のまま（本格的な condition オブジェクト・
+/// CLOS ベースの型階層は無い）だが、`handler-bind`/`handler-case` が
+/// 積んだハンドラをここで探して呼ぶ（`vm.signal_error` 一箇所に
+/// 集約してあるので、呼び出し側を変えずに済む）。
 pub fn signal_error(vm: &mut Vm, kind: &str, detail: Value) -> Control {
     let kind_sym = Value::Symbol(vm.intern_str(kind, PackageId::KEYWORD));
     let mark = vm.roots.mark();
@@ -625,8 +750,75 @@ pub fn signal_error(vm: &mut Vm, kind: &str, detail: Value) -> Control {
     let tail = vm.cons(detail, Value::NIL);
     vm.roots.push_value(tail);
     let condition = vm.cons(kind_sym, tail);
+    vm.roots.push_value(condition);
+
+    let dispatched = dispatch_to_handlers(vm, condition);
+
     vm.roots.truncate(mark);
-    Control::Signal { condition }
+    match dispatched {
+        Some(c) => c,
+        None => Control::Signal { condition },
+    }
+}
+
+/// `condition` に一致するハンドラを、内側のフレームから順に探して呼ぶ。
+/// ハンドラが非局所脱出（`return-from`/`throw`/新たな signal）で制御を
+/// 移した場合はその `Control` を返す。素通り（正常に戻る＝辞退）した
+/// ハンドラは無視して次を探す。全て辞退したら `None`（呼び出し側が
+/// 通常どおり未処理の `Signal` にする）。
+///
+/// ANSI の規定にある「ハンドラ実行中は自分自身より内側のハンドラを
+/// 無効にする」という取り決めまでは実装していない（同じ型の
+/// コンディションをハンドラの中で signal し直すと自分自身に再度
+/// 一致しうる）。
+fn dispatch_to_handlers(vm: &mut Vm, condition: Value) -> Option<Control> {
+    let mut frame_idx = vm.handlers.len();
+    while frame_idx > 0 {
+        frame_idx -= 1;
+        let handler_count = vm.handlers[frame_idx].len();
+        let mut handler_idx = handler_count;
+        while handler_idx > 0 {
+            handler_idx -= 1;
+            let Some(&(type_designator, handler_fn)) = vm
+                .handlers
+                .get(frame_idx)
+                .and_then(|frame| frame.get(handler_idx))
+            else {
+                continue;
+            };
+            if !condition_matches(vm, condition, type_designator) {
+                continue;
+            }
+            match apply(vm, handler_fn, &[condition]) {
+                Ok(_) => continue,
+                Err(c) => return Some(c),
+            }
+        }
+    }
+    None
+}
+
+/// コンディション（`(:kind detail)`）が型指定子に一致するか。CLOS の
+/// 型階層は無いので、`ERROR`/`CONDITION`/`T` を万能一致、それ以外は
+/// `:kind` と型指定子の名前がそのまま一致するかだけを見る
+/// （パッケージやキーワードかどうかは無視する）。
+fn condition_matches(vm: &Vm, condition: Value, type_designator: Value) -> bool {
+    if symbol_named(vm, type_designator, "ERROR")
+        || symbol_named(vm, type_designator, "CONDITION")
+        || symbol_named(vm, type_designator, "T")
+    {
+        return true;
+    }
+    let Value::Symbol(desig_sym) = type_designator else {
+        return false;
+    };
+    let Value::Cons(c) = condition else {
+        return false;
+    };
+    let Value::Symbol(kind_sym) = vm.heap.car(c) else {
+        return false;
+    };
+    vm.heap.symbol(kind_sym).name == vm.heap.symbol(desig_sym).name
 }
 
 #[cfg(test)]

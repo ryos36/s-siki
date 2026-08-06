@@ -364,6 +364,55 @@ mod tests {
     }
 
     #[test]
+    fn handler_case_catches_by_specific_kind_name() {
+        // (car 5) は TYPE-ERROR を signal する。
+        let out = run("(handler-case (car 5) (type-error (c) 99))\n");
+        assert!(out.contains("99"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn handler_case_error_is_a_catch_all() {
+        let out = run("(handler-case (undefined-fn) (error (c) 'caught))\n");
+        assert!(out.contains("CAUGHT"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn handler_case_does_not_run_a_non_matching_clause() {
+        let out = run("(handler-case (car 5) (unbound-variable (c) 'nope))\n");
+        assert!(out.contains(";; エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn handler_case_returns_the_protected_forms_value_when_nothing_is_signaled() {
+        let out = run("(handler-case (+ 1 2) (error (c) 99))\n");
+        assert!(out.contains("3"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn handler_bind_handler_can_escape_via_return_from() {
+        // handler-form は評価される値の位置なので (lambda ...) 単体では
+        // なく #'(lambda ...) が要る（この lambda は演算子位置ではない）。
+        let out = run(
+            "(block esc (handler-bind ((error #'(lambda (c) (return-from esc 'handled)))) (car 5)))\n",
+        );
+        assert!(out.contains("HANDLED"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn handler_bind_declining_handler_still_lets_the_error_propagate() {
+        // ハンドラは呼ばれるが素通り（正常に戻る）するだけなら、
+        // 元のシグナルはそのまま未処理として伝播する。
+        let out = run(
+            "(setq log 0)\n(handler-bind ((error #'(lambda (c) (setq log (+ log 1))))) (car 5))\nlog\n",
+        );
+        assert!(out.contains(";; エラー"), "出力: {out:?}");
+        assert!(
+            out.contains("\ncbcl> 1\n"),
+            "ハンドラは呼ばれて log を1にするはず: {out:?}"
+        );
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");
