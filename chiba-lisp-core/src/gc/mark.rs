@@ -119,7 +119,15 @@ pub fn mark_all(vm: &mut Vm) {
                     let parent = env.parent;
                     let values: Vec<Value> = env.vars.iter().map(|slot| slot.value).collect();
                     let tags: Vec<Value> = env.tags.iter().map(|(v, _)| *v).collect();
-                    for v in values.into_iter().chain(tags) {
+                    let functions: Vec<Value> = env.functions.iter().map(|(_, f)| *f).collect();
+                    let symbol_macros: Vec<Value> =
+                        env.symbol_macros.iter().map(|(_, v)| *v).collect();
+                    for v in values
+                        .into_iter()
+                        .chain(tags)
+                        .chain(functions)
+                        .chain(symbol_macros)
+                    {
                         seed(&mut vm.heap.gray, v);
                     }
                     if let Some(p) = parent {

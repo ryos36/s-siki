@@ -1,10 +1,15 @@
 //! レキシカル環境。
 //!
-//! Common Lisp は Lisp-2（変数と関数で名前空間が別）だが、第3段階では
-//! flet/labels/macrolet（関数の局所束縛）がまだ無いので、環境が持つ関数の
-//! 名前空間はまだ無い。block名・go タグの名前空間は変数と同じ環境チェーンに
-//! 相乗りさせる（`return-from`/`go` がネストした let の内側からでも
-//! 正しく外側の block/tagbody を見つけられるようにするため）。
+//! Common Lisp は Lisp-2（変数と関数で名前空間が別）。`functions` が
+//! flet/labels/macrolet 用の関数の名前空間（変数とは別のチェーン走査）。
+//! block名・go タグの名前空間は変数と同じ環境チェーンに相乗りさせる
+//! （`return-from`/`go` がネストした let の内側からでも正しく外側の
+//! block/tagbody を見つけられるようにするため）。
+//!
+//! `symbol_macros` は symbol-macrolet 用。変数と同じ環境チェーンを
+//! 1レベルずつ揃って辿る必要がある（`(symbol-macrolet ((x 10)) (let ((x
+//! 5)) x))` で内側の let が正しく勝つように）ので、`resolve_var` が
+//! `vars` と同じループの中でこちらも見る。
 //!
 //! special 変数（動的束縛）はここでは扱わない。`resolve_var` は環境の
 //! チェーンを辿って見つからなければ `VarRef::Special` を返し、実際の値は
@@ -26,6 +31,13 @@ pub struct Env {
     pub blocks: Vec<(SymId, BlockId)>,
     /// go タグ名前空間: タグ（シンボルか整数、eq で比較） -> 識別子。
     pub tags: Vec<(Value, TagId)>,
+    /// 関数の名前空間（flet/labels/macrolet）: 名前 -> 関数値。
+    /// macrolet で定義したものは、その `Object::Function` の `kind` が
+    /// `Macro` になる（マクロかどうかは値そのものが持つ）。
+    pub functions: Vec<(SymId, Value)>,
+    /// symbol-macrolet の局所シンボルマクロ: 名前 -> 展開フォーム
+    /// （未評価のコード）。
+    pub symbol_macros: Vec<(SymId, Value)>,
     /// GC の到達フラグ。
     marked: bool,
 }
@@ -37,6 +49,8 @@ impl Env {
             vars: Vec::new(),
             blocks: Vec::new(),
             tags: Vec::new(),
+            functions: Vec::new(),
+            symbol_macros: Vec::new(),
             marked: false,
         }
     }
@@ -90,6 +104,26 @@ impl EnvArena {
         new_id
     }
 
+    /// `parent` を親とし、`bindings` を関数として持つ環境を作る
+    /// （`flet`/`labels`/`macrolet` 用）。
+    pub fn extend_functions(&mut self, parent: EnvId, bindings: Vec<(SymId, Value)>) -> EnvId {
+        let new_id = EnvId(self.envs.len() as u32);
+        let mut env = Env::empty(Some(parent));
+        env.functions = bindings;
+        self.envs.push(env);
+        new_id
+    }
+
+    /// `parent` を親とし、`bindings` をシンボルマクロとして持つ環境を作る
+    /// （`symbol-macrolet` 用）。
+    pub fn extend_symbol_macros(&mut self, parent: EnvId, bindings: Vec<(SymId, Value)>) -> EnvId {
+        let new_id = EnvId(self.envs.len() as u32);
+        let mut env = Env::empty(Some(parent));
+        env.symbol_macros = bindings;
+        self.envs.push(env);
+        new_id
+    }
+
     pub fn get(&self, id: EnvId) -> &Env {
         &self.envs[id.0 as usize]
     }
@@ -134,6 +168,10 @@ impl Default for EnvArena {
 pub enum VarRef {
     /// レキシカルに見つかった。環境と、その環境内でのスロット番号。
     Lexical(EnvId, usize),
+    /// レキシカルなシンボルマクロとして見つかった（symbol-macrolet）。
+    /// 値は展開フォーム（未評価のコード）。呼び出し側が参照位置の env で
+    /// 評価し直す。
+    LexicalSymbolMacro(Value),
     /// レキシカルに見つからなかった。シンボルの値セル（浅い束縛）を見る。
     /// declare/defvar による special 宣言の有無は今は区別しない
     /// （宣言の仕組み自体が未実装なので、レキシカルに無ければ全て special
@@ -143,6 +181,10 @@ pub enum VarRef {
 
 /// `sym` を `env` から辿って探す。レキシカルに見つからなければ
 /// `VarRef::Special` を返す（`resolve_var` 自体は失敗しない）。
+///
+/// `vars` と `symbol_macros` は同じ名前空間として扱う（`let` と
+/// `symbol-macrolet` が同じ環境チェーンの各段で競合しうるので、片方だけを
+/// 全段先に見てしまうと内側の `let` が外側のシンボルマクロに負けてしまう）。
 pub fn resolve_var(envs: &EnvArena, env: EnvId, sym: SymId) -> VarRef {
     let mut cur = Some(env);
     while let Some(id) = cur {
@@ -150,9 +192,33 @@ pub fn resolve_var(envs: &EnvArena, env: EnvId, sym: SymId) -> VarRef {
         if let Some(i) = e.vars.iter().position(|slot| slot.name == sym) {
             return VarRef::Lexical(id, i);
         }
+        if let Some((_, expansion)) = e.symbol_macros.iter().find(|(n, _)| *n == sym) {
+            return VarRef::LexicalSymbolMacro(*expansion);
+        }
         cur = e.parent;
     }
     VarRef::Special(sym)
+}
+
+/// 関数参照の解決結果。
+pub enum FunctionRef {
+    /// レキシカルに見つかった（flet/labels/macrolet）。
+    Lexical(Value),
+    /// レキシカルに見つからなかった。シンボルの関数セル（グローバル）を見る。
+    Global,
+}
+
+/// `sym` を `env` の関数の名前空間から辿って探す。
+pub fn resolve_function(envs: &EnvArena, env: EnvId, sym: SymId) -> FunctionRef {
+    let mut cur = Some(env);
+    while let Some(id) = cur {
+        let e = envs.get(id);
+        if let Some((_, f)) = e.functions.iter().find(|(n, _)| *n == sym) {
+            return FunctionRef::Lexical(*f);
+        }
+        cur = e.parent;
+    }
+    FunctionRef::Global
 }
 
 /// `name` という block 名を `env` から辿って探す。レキシカルに見えなければ
@@ -195,7 +261,7 @@ mod tests {
 
         match resolve_var(&envs, child, x) {
             VarRef::Lexical(e, i) => assert!(matches!(envs.get(e).vars[i].value, Value::Fixnum(5))),
-            VarRef::Special(_) => panic!("レキシカルに見つかるはず"),
+            _ => panic!("レキシカルに見つかるはず"),
         }
     }
 
@@ -209,7 +275,7 @@ mod tests {
 
         match resolve_var(&envs, inner, x) {
             VarRef::Lexical(e, _) => assert_eq!(e, outer),
-            VarRef::Special(_) => panic!("親環境で見つかるはず"),
+            _ => panic!("親環境で見つかるはず"),
         }
     }
 
@@ -226,7 +292,7 @@ mod tests {
                 assert_eq!(e, inner);
                 assert!(matches!(envs.get(e).vars[i].value, Value::Fixnum(2)));
             }
-            VarRef::Special(_) => panic!("レキシカルに見つかるはず"),
+            _ => panic!("レキシカルに見つかるはず"),
         }
     }
 
@@ -236,5 +302,52 @@ mod tests {
         let root = envs.alloc(None);
         let y = SymId(200);
         assert!(matches!(resolve_var(&envs, root, y), VarRef::Special(_)));
+    }
+
+    #[test]
+    fn symbol_macro_resolves_when_not_shadowed() {
+        let mut envs = EnvArena::new();
+        let root = envs.alloc(None);
+        let x = SymId(100);
+        let env = envs.extend_symbol_macros(root, vec![(x, Value::Fixnum(10))]);
+
+        match resolve_var(&envs, env, x) {
+            VarRef::LexicalSymbolMacro(v) => assert!(matches!(v, Value::Fixnum(10))),
+            _ => panic!("シンボルマクロとして見つかるはず"),
+        }
+    }
+
+    #[test]
+    fn symbol_macro_is_shadowed_by_a_nearer_ordinary_binding() {
+        // (symbol-macrolet ((x 10)) (let ((x 5)) x)) は内側の let が勝つ。
+        let mut envs = EnvArena::new();
+        let root = envs.alloc(None);
+        let x = SymId(100);
+        let outer = envs.extend_symbol_macros(root, vec![(x, Value::Fixnum(10))]);
+        let inner = envs.extend(outer, vec![(x, Value::Fixnum(5))]);
+
+        match resolve_var(&envs, inner, x) {
+            VarRef::Lexical(e, i) => assert!(matches!(envs.get(e).vars[i].value, Value::Fixnum(5))),
+            _ => panic!("内側の通常束縛が勝つはず"),
+        }
+    }
+
+    #[test]
+    fn resolve_function_finds_lexical_bindings_and_falls_back_to_global() {
+        let mut envs = EnvArena::new();
+        let root = envs.alloc(None);
+        let f = SymId(300);
+        let placeholder = Value::Fixnum(1); // テストではダミー値で十分。
+        let env = envs.extend_functions(root, vec![(f, placeholder)]);
+
+        assert!(matches!(
+            resolve_function(&envs, env, f),
+            FunctionRef::Lexical(Value::Fixnum(1))
+        ));
+        let other = SymId(301);
+        assert!(matches!(
+            resolve_function(&envs, env, other),
+            FunctionRef::Global
+        ));
     }
 }

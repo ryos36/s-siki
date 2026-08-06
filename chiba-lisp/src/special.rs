@@ -1,14 +1,18 @@
 //! 特殊形式の実装（quote / if / progn / setq / function / let / let\* /
-//! block / return-from / tagbody / go / catch / throw / unwind-protect）。
+//! flet / labels / macrolet / symbol-macrolet / block / return-from /
+//! tagbody / go / catch / throw / unwind-protect）。
 //!
 //! ディスパッチそのものと、`rooted!` が使えない事情による自由関数の形は
 //! `chiba_lisp_core::eval` 側にある。ここは `SpecialFn` として
 //! `vm.specials` に登録される個々の意味づけだけを持つ。
 
 use chiba_lisp_core::control::{Control, ExitKind, TagId};
-use chiba_lisp_core::env::{VarRef, resolve_block, resolve_tag, resolve_var};
+use chiba_lisp_core::env::{
+    FunctionRef, VarRef, resolve_block, resolve_function, resolve_tag, resolve_var,
+};
 use chiba_lisp_core::eval::{
-    car, cdr, eval, eval_body, eval1, list_to_vec, make_closure, signal_error, symbol_named,
+    car, cdr, eval, eval_body, eval1, list_to_vec, make_closure, make_macro, signal_error,
+    symbol_named,
 };
 use chiba_lisp_core::value::{EnvId, SymId, Value};
 use chiba_lisp_core::values::Values;
@@ -62,6 +66,9 @@ fn set_var(vm: &mut Vm, env: EnvId, sym: SymId, val: Value) -> Result<(), Contro
             vm.envs.get_mut(e).vars[i].value = val;
             Ok(())
         }
+        // symbol-macrolet の名前への setq は、展開先の場所への setf 相当が
+        // 必要だが setf の仕組み自体がまだ無いので未対応。
+        VarRef::LexicalSymbolMacro(_) => Err(signal_error(vm, "PROGRAM-ERROR", Value::Symbol(sym))),
         VarRef::Special(s) => {
             if vm.heap.symbol(s).constant {
                 return Err(signal_error(vm, "PROGRAM-ERROR", Value::Symbol(s)));
@@ -75,9 +82,13 @@ fn set_var(vm: &mut Vm, env: EnvId, sym: SymId, val: Value) -> Result<(), Contro
 pub fn sf_function(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
     let x = car(vm, args)?;
     match x {
-        Value::Symbol(sym) => match vm.heap.symbol(sym).function {
-            Some(f) => Ok(Values::one(f)),
-            None => Err(signal_error(vm, "UNDEFINED-FUNCTION", x)),
+        // flet/labels/macrolet で局所的に束縛された関数を先に見る。
+        Value::Symbol(sym) => match resolve_function(&vm.envs, env, sym) {
+            FunctionRef::Lexical(f) => Ok(Values::one(f)),
+            FunctionRef::Global => match vm.heap.symbol(sym).function {
+                Some(f) => Ok(Values::one(f)),
+                None => Err(signal_error(vm, "UNDEFINED-FUNCTION", x)),
+            },
         },
         Value::Cons(c) => {
             let head = vm.heap.car(c);
@@ -172,6 +183,136 @@ fn eval_let_star_bindings(
         cur_env = vm.envs.extend(cur_env, vec![(sym, val)]);
     }
     Ok(cur_env)
+}
+
+// ============================================================
+// 関数の局所束縛（flet / labels / macrolet / symbol-macrolet）
+// ============================================================
+
+/// `flet`/`labels`/`macrolet` の1束縛 `(name (params) . body)` を
+/// `(name, params_and_body)` に分解する（`params_and_body` は
+/// `make_closure`/`make_macro` にそのまま渡せる形）。
+fn parse_function_binding(vm: &mut Vm, b: Value) -> Result<(SymId, Value), Control> {
+    let name_v = car(vm, b)?;
+    let Value::Symbol(name) = name_v else {
+        return Err(signal_error(vm, "PROGRAM-ERROR", b));
+    };
+    let params_and_body = cdr(vm, b)?;
+    Ok((name, params_and_body))
+}
+
+pub fn sf_flet(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let bindings_form = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let binding_forms = list_to_vec(vm, bindings_form)?;
+
+    // flet の束縛同士は互いに見えない（クロージャの env は外側の env）。
+    let mark = vm.roots.mark();
+    let result = eval_flet_bindings(vm, &binding_forms, env, make_closure);
+    vm.roots.truncate(mark);
+    let bindings = result?;
+
+    let new_env = vm.envs.extend_functions(env, bindings);
+    eval_body(vm, body, new_env)
+}
+
+pub fn sf_macrolet(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let bindings_form = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let binding_forms = list_to_vec(vm, bindings_form)?;
+
+    // flet と同じ扱い（互いに見えない）。マクロ関数を作る点だけが違う。
+    let mark = vm.roots.mark();
+    let result = eval_flet_bindings(vm, &binding_forms, env, make_macro);
+    vm.roots.truncate(mark);
+    let bindings = result?;
+
+    let new_env = vm.envs.extend_functions(env, bindings);
+    eval_body(vm, body, new_env)
+}
+
+/// `flet`/`macrolet` 共通の束縛評価。`make` に `make_closure` か
+/// `make_macro` を渡す。
+fn eval_flet_bindings(
+    vm: &mut Vm,
+    binding_forms: &[Value],
+    env: EnvId,
+    make: fn(&mut Vm, Option<SymId>, Value, EnvId) -> Result<Value, Control>,
+) -> Result<Vec<(SymId, Value)>, Control> {
+    let mut bindings = Vec::with_capacity(binding_forms.len());
+    for &b in binding_forms {
+        let (name, params_and_body) = parse_function_binding(vm, b)?;
+        let f = make(vm, Some(name), params_and_body, env)?;
+        vm.roots.push_value(f);
+        bindings.push((name, f));
+    }
+    Ok(bindings)
+}
+
+pub fn sf_labels(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let bindings_form = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let binding_forms = list_to_vec(vm, bindings_form)?;
+
+    let mut names = Vec::with_capacity(binding_forms.len());
+    let mut specs = Vec::with_capacity(binding_forms.len());
+    for &b in &binding_forms {
+        let (name, params_and_body) = parse_function_binding(vm, b)?;
+        names.push(name);
+        specs.push(params_and_body);
+    }
+
+    // labels は互いに（自分自身も含めて）見えるので、まず名前だけを
+    // 予約した env を作り、それをクロージャの closure env にしてから
+    // 出来上がった関数値で埋め戻す。
+    let placeholders: Vec<(SymId, Value)> = names.iter().map(|&n| (n, Value::NIL)).collect();
+    let new_env = vm.envs.extend_functions(env, placeholders);
+
+    let mark = vm.roots.mark();
+    vm.roots.push_env(new_env);
+    let result = fill_labels_closures(vm, &names, &specs, new_env);
+    vm.roots.truncate(mark);
+    result?;
+
+    eval_body(vm, body, new_env)
+}
+
+fn fill_labels_closures(
+    vm: &mut Vm,
+    names: &[SymId],
+    specs: &[Value],
+    new_env: EnvId,
+) -> Result<(), Control> {
+    for (i, &params_and_body) in specs.iter().enumerate() {
+        let f = make_closure(vm, Some(names[i]), params_and_body, new_env)?;
+        vm.envs.get_mut(new_env).functions[i].1 = f;
+    }
+    Ok(())
+}
+
+/// `symbol-macrolet` の1束縛 `(name expansion)`。
+fn parse_symbol_macro_binding(vm: &mut Vm, b: Value) -> Result<(SymId, Value), Control> {
+    let name_v = car(vm, b)?;
+    let Value::Symbol(name) = name_v else {
+        return Err(signal_error(vm, "PROGRAM-ERROR", b));
+    };
+    let rest = cdr(vm, b)?;
+    let expansion = car(vm, rest)?;
+    Ok((name, expansion))
+}
+
+pub fn sf_symbol_macrolet(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
+    let bindings_form = car(vm, args)?;
+    let body = cdr(vm, args)?;
+    let binding_forms = list_to_vec(vm, bindings_form)?;
+
+    let mut bindings = Vec::with_capacity(binding_forms.len());
+    for &b in &binding_forms {
+        bindings.push(parse_symbol_macro_binding(vm, b)?);
+    }
+
+    let new_env = vm.envs.extend_symbol_macros(env, bindings);
+    eval_body(vm, body, new_env)
 }
 
 // ============================================================

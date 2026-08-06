@@ -242,6 +242,57 @@ mod tests {
     }
 
     #[test]
+    fn flet_binds_a_local_function() {
+        let out = run("(flet ((sq (x) (* x x))) (sq 5))\n");
+        assert!(out.contains("25"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn flet_bindings_cannot_see_each_other() {
+        // b の本体から a は見えない（flet は並行束縛）。
+        let out = run("(flet ((a () 1) (b () (a))) (b))\n");
+        assert!(out.contains(";; エラー"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn flet_function_is_visible_via_function_special_form() {
+        let out = run("(flet ((f (x) (+ x 1))) (funcall #'f 10))\n");
+        assert!(out.contains("11"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn labels_supports_recursion() {
+        let out = run("(labels ((fact (n) (if (< n 2) 1 (* n (fact (- n 1)))))) (fact 5))\n");
+        assert!(out.contains("120"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn labels_bindings_see_each_other_for_mutual_recursion() {
+        let out = run(
+            "(labels ((even-p (n) (if (= n 0) t (odd-p (- n 1)))) (odd-p (n) (if (= n 0) nil (even-p (- n 1))))) (even-p 10))\n",
+        );
+        assert!(out.contains("T"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn macrolet_defines_a_local_macro() {
+        let out = run("(macrolet ((double (x) `(* 2 ,x))) (double 21))\n");
+        assert!(out.contains("42"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn symbol_macrolet_expands_a_reference() {
+        let out = run("(symbol-macrolet ((x 42)) x)\n");
+        assert!(out.contains("42"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn symbol_macrolet_is_shadowed_by_an_inner_let() {
+        let out = run("(symbol-macrolet ((x 10)) (let ((x 5)) x))\n");
+        assert!(out.contains("5"), "出力: {out:?}");
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");

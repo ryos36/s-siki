@@ -71,6 +71,8 @@ fn eval_symbol(vm: &mut Vm, s: SymId, env: EnvId) -> Result<Values, Control> {
     }
     match crate::env::resolve_var(&vm.envs, env, s) {
         crate::env::VarRef::Lexical(e, i) => Ok(Values::one(vm.envs.get(e).vars[i].value)),
+        // symbol-macrolet: 展開フォームを参照位置の env で評価し直す。
+        crate::env::VarRef::LexicalSymbolMacro(expansion) => eval(vm, expansion, env),
         crate::env::VarRef::Special(sym) => match vm.heap.symbol(sym).value {
             Some(v) => Ok(Values::one(v)),
             None => Err(signal_error(vm, "UNBOUND-VARIABLE", Value::Symbol(sym))),
@@ -101,10 +103,20 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
         if symbol_named(vm, op, "DEFMACRO") {
             return defmacro_bootstrap(vm, arg_forms, env);
         }
-        let is_macro = vm.heap.symbol(sym).is_macro;
-        let function = match vm.heap.symbol(sym).function {
-            Some(f) => f,
-            None => return Err(signal_error(vm, "UNDEFINED-FUNCTION", op)),
+        // レキシカルな関数束縛（flet/labels/macrolet）を先に見る。無ければ
+        // 今まで通りグローバルの関数セルを見る。マクロかどうかは、グローバル
+        // 側はシンボルセルの is_macro フラグ、レキシカル側は関数値自身の
+        // kind（macrolet が Macro にして作る）で判定する（レキシカル束縛には
+        // シンボルセルに相当するものが無いため）。
+        let (function, is_macro) = match crate::env::resolve_function(&vm.envs, env, sym) {
+            crate::env::FunctionRef::Lexical(f) => (f, function_is_macro(vm, f)),
+            crate::env::FunctionRef::Global => {
+                let is_macro = vm.heap.symbol(sym).is_macro;
+                match vm.heap.symbol(sym).function {
+                    Some(f) => (f, is_macro),
+                    None => return Err(signal_error(vm, "UNDEFINED-FUNCTION", op)),
+                }
+            }
         };
         if is_macro {
             // マクロは引数を評価しない。マクロ関数に「コードとしての形」の
@@ -309,6 +321,27 @@ pub fn make_closure(
     make_function(vm, name, FunctionKind::Function, params_and_body, env)
 }
 
+/// `make_closure` のマクロ版。`defmacro`（グローバル）と `macrolet`
+/// （レキシカル）の両方がこれを使う。
+pub fn make_macro(
+    vm: &mut Vm,
+    name: Option<SymId>,
+    params_and_body: Value,
+    env: EnvId,
+) -> Result<Value, Control> {
+    make_function(vm, name, FunctionKind::Macro, params_and_body, env)
+}
+
+/// 関数値がマクロ（`FunctionKind::Macro`）かどうか。レキシカルな関数束縛
+/// （macrolet）にはグローバルの `is_macro` フラグに相当するものが無いので、
+/// 関数値自身が持つ種別で判定する。
+fn function_is_macro(vm: &Vm, f: Value) -> bool {
+    let Value::Object(oid) = f else {
+        return false;
+    };
+    matches!(vm.heap.object(oid), Object::Function(func) if func.kind == FunctionKind::Macro)
+}
+
 /// `make_closure` の一般形。`kind` に `FunctionKind::Macro` を渡すと
 /// マクロ関数になる（`defmacro` の暫定実装から使う）。
 fn make_function(
@@ -478,7 +511,7 @@ fn defmacro_bootstrap(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Co
     let Value::Symbol(name) = name_v else {
         return Err(signal_error(vm, "PROGRAM-ERROR", name_v));
     };
-    let f = make_function(vm, Some(name), FunctionKind::Macro, rest, env)?;
+    let f = make_macro(vm, Some(name), rest, env)?;
     let cell = vm.heap.symbol_mut(name);
     cell.function = Some(f);
     cell.is_macro = true;
@@ -775,7 +808,7 @@ mod tests {
             crate::env::VarRef::Lexical(e, i) => {
                 assert!(vm.envs.get(e).vars[i].value.is_eq(expected))
             }
-            crate::env::VarRef::Special(_) => panic!("レキシカルに見つかるはず"),
+            _ => panic!("レキシカルに見つかるはず"),
         }
     }
 
