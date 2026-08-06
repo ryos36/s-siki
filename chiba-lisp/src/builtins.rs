@@ -1,7 +1,7 @@
 //! 数値以外の組み込み関数（cons 操作・述語・funcall）。
 
 use chiba_lisp_core::control::Control;
-use chiba_lisp_core::eval::{apply, car, cdr, list_from_vec, signal_error};
+use chiba_lisp_core::eval::{apply, car, cdr, list_from_vec, list_to_vec, signal_error};
 use chiba_lisp_core::value::Value;
 use chiba_lisp_core::values::Values;
 use chiba_lisp_core::vm::Vm;
@@ -40,6 +40,19 @@ pub fn cons_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
 
 pub fn list_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
     Ok(Values::one(list_from_vec(vm, args)))
+}
+
+/// `(append list tail)`。`list` の cons を複製しながら `tail` の手前まで
+/// 繋げる。逆引用符の `,@` 展開が必要とするのは2引数版のみなので、
+/// Common Lisp 本来の可変長 `append` は未実装。
+pub fn append_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {
+    let (a, b) = arg2(vm, args)?;
+    let items = list_to_vec(vm, a)?;
+    let mut result = b;
+    for item in items.iter().rev() {
+        result = vm.cons(*item, result);
+    }
+    Ok(Values::one(result))
 }
 
 pub fn eq_fn(vm: &mut Vm, args: &[Value]) -> Result<Values, Control> {

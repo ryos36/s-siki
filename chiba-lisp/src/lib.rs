@@ -175,6 +175,24 @@ mod tests {
     }
 
     #[test]
+    fn defmacro_can_use_backquote_instead_of_manual_list_building() {
+        // (list 'if test nil then) の手作業組み立てを `(if ,test nil ,then) に置き換えても動くこと。
+        let out = run(
+            "(defmacro my-unless (test then) `(if ,test nil ,then))\n(my-unless nil 42)\n(my-unless t 42)\n",
+        );
+        assert!(out.contains("42"), "出力: {out:?}");
+        assert!(out.contains("NIL"), "test が真なら nil を返すはず: {out:?}");
+    }
+
+    #[test]
+    fn defmacro_can_splice_with_comma_at() {
+        // xs には未評価のまま渡された生の引数フォーム (1 2 3) が束縛される。
+        // ,@xs でそれをスプライスし、末尾の 99 と合わせて (1 2 3 99) を作る。
+        let out = run("(defmacro wrap-list (xs) `(list ,@xs 99))\n(wrap-list (1 2 3))\n");
+        assert!(out.contains("(1 2 3 99)"), "出力: {out:?}");
+    }
+
+    #[test]
     fn quit_stops_the_loop() {
         let out = run("(quit)\n(+ 1 2)\n");
         assert!(!out.contains("3"), "quit 後の入力は無視されるべき: {out:?}");

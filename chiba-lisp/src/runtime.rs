@@ -46,6 +46,7 @@ pub fn boot() -> Vm {
     install_builtin(&mut vm, "CDR", builtins::cdr_fn);
     install_builtin(&mut vm, "CONS", builtins::cons_fn);
     install_builtin(&mut vm, "LIST", builtins::list_fn);
+    install_builtin(&mut vm, "APPEND", builtins::append_fn);
     install_builtin(&mut vm, "EQ", builtins::eq_fn);
     install_builtin(&mut vm, "NOT", builtins::not_fn);
     install_builtin(&mut vm, "NULL", builtins::null_fn);
