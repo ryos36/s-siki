@@ -83,9 +83,12 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
 
     if let Value::Symbol(sym) = op {
         if let Some(sop) = vm.heap.symbol(sym).special_op {
-            let f = vm.specials.get(sop).unwrap_or_else(|| {
-                panic!("特殊形式 {} が SpecialTable に登録されていない", sop.name())
-            });
+            // chiba-lisp 側がまだ実体を vm.specials に登録していない特殊形式
+            // （flet/labels 等、第5段階以降で足す分）は、コード側の不具合
+            // ではなくユーザの入力として扱い、PROGRAM-ERROR をシグナルする。
+            let Some(f) = vm.specials.get(sop) else {
+                return Err(signal_error(vm, "PROGRAM-ERROR", op));
+            };
             return f(vm, arg_forms, env);
         }
         // DEFUN・DEFMACRO も LAMBDA と同じ理由（マクロを定義するマクロ機構
@@ -381,6 +384,20 @@ mod tests {
         let env = vm.global_env;
         let r = eval(&mut vm, form, env).unwrap();
         assert!(matches!(r.primary(), Value::Fixnum(99)));
+    }
+
+    #[test]
+    fn special_op_without_a_registered_entity_signals_instead_of_panicking() {
+        // special_op は立っているが vm.specials に実体が無い状態
+        // （chiba-lisp-core 単体の Vm は全25個がこの状態）。
+        let mut vm = crate::boot::make_vm();
+        let sym = vm.make_symbol(&['M', 'Y', 'O', 'P']);
+        vm.heap.symbol_mut(sym).special_op = Some(SpecialOp::Flet);
+        let form = vm.cons(Value::Symbol(sym), Value::NIL);
+
+        let env = vm.global_env;
+        let err = eval(&mut vm, form, env).unwrap_err();
+        assert!(matches!(err, Control::Signal { .. }));
     }
 
     #[test]

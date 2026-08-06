@@ -90,8 +90,13 @@ mod tests {
         assert!(vm.heap.symbol(found.unwrap()).function.is_some());
     }
 
+    /// `boot()` が実体を配線している特殊形式（現状 14 個）。
+    /// 残り（flet/labels/macrolet/symbol-macrolet/multiple-value-call/
+    /// multiple-value-prog1/progv/locally/the/load-time-value/eval-when）
+    /// は TODO.md の未着手項目で、書くと PROGRAM-ERROR がシグナルされる
+    /// （unregistered_special_form_signals_a_program_error 参照）。
     #[test]
-    fn specials_are_all_registered() {
+    fn currently_wired_specials_are_registered() {
         let vm = boot();
         for op in [
             SpecialOp::Quote,
@@ -101,6 +106,13 @@ mod tests {
             SpecialOp::Function,
             SpecialOp::Let,
             SpecialOp::LetStar,
+            SpecialOp::Block,
+            SpecialOp::ReturnFrom,
+            SpecialOp::Tagbody,
+            SpecialOp::Go,
+            SpecialOp::Catch,
+            SpecialOp::Throw,
+            SpecialOp::UnwindProtect,
         ] {
             assert!(
                 vm.specials.get(op).is_some(),
@@ -108,6 +120,22 @@ mod tests {
                 op.name()
             );
         }
+    }
+
+    #[test]
+    fn unregistered_special_form_signals_a_program_error() {
+        // flet はまだ実体を登録していない。symbol の special_op は
+        // boot::make_vm 側で立っているので、評価器が panic せず
+        // PROGRAM-ERROR をシグナルすることを確かめる。
+        let mut vm = boot();
+        let sym = vm.intern_str("FLET", PackageId::COMMON_LISP);
+        let form = chiba_lisp_core::eval::list_from_vec(&mut vm, &[Value::Symbol(sym)]);
+        let env = vm.global_env;
+        let err = chiba_lisp_core::eval::eval(&mut vm, form, env).unwrap_err();
+        assert!(matches!(
+            err,
+            chiba_lisp_core::control::Control::Signal { .. }
+        ));
     }
 
     #[test]
