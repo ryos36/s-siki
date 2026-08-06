@@ -33,8 +33,10 @@ fn is_quit(sexp: &Sexp) -> bool {
 }
 
 /// REPL 本体。`input` から1行ずつ読み、プロンプトと結果を `out` に書く。
-/// `(quit)` か入力の EOF で戻る。`Vm` はこの呼び出しの間ずっと1つを使うので、
-/// `(setq x 10)` のような大域状態は次の行にも引き継がれる。
+/// 閉じていない括弧などで1行では読み切れない入力は、閉じるまで次の行を
+/// 読み足す（複数行入力）。`(quit)` か入力の EOF で戻る。`Vm` はこの
+/// 呼び出しの間ずっと1つを使うので、`(setq x 10)` のような大域状態は
+/// 次の行にも引き継がれる。
 pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
     writeln!(
         out,
@@ -42,6 +44,7 @@ pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
     )?;
     let mut vm = runtime::boot();
 
+    let mut buffer = String::new();
     let mut line = String::new();
     loop {
         write!(out, "cbcl> ")?;
@@ -50,28 +53,82 @@ pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
         line.clear();
         let n = input.read_line(&mut line)?;
         if n == 0 {
-            // EOF (Ctrl-D)
+            // EOF (Ctrl-D)。閉じていない入力が残っていても、それは
+            // 単に捨てる（続きを読み足す相手がもういない）。
             writeln!(out)?;
             break;
         }
 
-        let src = line.trim();
+        buffer.push_str(&line);
+        let src = buffer.trim();
         if src.is_empty() {
+            buffer.clear();
             continue;
         }
 
         match read(src) {
             Ok(sexp) => {
+                buffer.clear();
                 if is_quit(&sexp) {
                     break;
                 }
                 writeln!(out, "{}", eval_and_print(&mut vm, &sexp))?;
             }
+            Err(err) if is_incomplete_input(&err) => {
+                // 閉じ括弧待ちなどで入力がまだ終わっていない。buffer は
+                // 残したまま、次の行を読み足して同じフォームの続きとして
+                // 再度読む。
+            }
             Err(err) => {
                 // reader のエラーは S式なので chiba-s-siki の printer で表示する。
+                buffer.clear();
                 writeln!(out, "{}", chiba_s_siki::print(&err))?;
             }
         }
+    }
+    Ok(())
+}
+
+/// reader のエラー S式が「入力の途中で尽きた（EOF）」ことを示しているか。
+/// `(:error :span ... :line ... :col ... :found nil :expected ...)` の
+/// `:found` が `nil` なら、閉じ括弧などを待っている途中とみなし、続きの
+/// 行を読み足す（複数行入力）。複数エラーが並んだタグなしリストは対象外
+/// （その場でエラーとして表示する）。
+fn is_incomplete_input(err: &Sexp) -> bool {
+    let Sexp::List(items) = err else {
+        return false;
+    };
+    let Some(found_pos) = items
+        .iter()
+        .position(|v| *v == Sexp::Keyword("found".to_string()))
+    else {
+        return false;
+    };
+    items.get(found_pos + 1) == Some(&Sexp::Nil)
+}
+
+/// ファイルを読み込み、中の全フォームを順に評価する（バッチ実行）。
+/// `repl` と違ってプロンプトは出さず、各フォームの評価結果だけを1行ずつ
+/// 出力する。構文エラーがあれば、その場でエラーを表示して打ち切る
+/// （`read_all` は複数フォームをまとめて読むため、どのフォームまでが
+/// 正しく読めたかを個別には教えてくれない）。
+pub fn run_file<W: Write>(path: &str, out: &mut W) -> io::Result<()> {
+    let src = std::fs::read_to_string(path)?;
+    let mut vm = runtime::boot();
+
+    let forms = match chiba_s_siki::read_all(&src, chiba_s_siki::ReaderConfig::ansi()) {
+        Ok(forms) => forms,
+        Err(err) => {
+            writeln!(out, "{}", chiba_s_siki::print(&err))?;
+            return Ok(());
+        }
+    };
+
+    for sexp in &forms {
+        if is_quit(sexp) {
+            break;
+        }
+        writeln!(out, "{}", eval_and_print(&mut vm, sexp))?;
     }
     Ok(())
 }
@@ -93,7 +150,7 @@ fn eval_and_print(vm: &mut Vm, sexp: &Sexp) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::repl;
+    use super::{repl, run_file};
     use std::io::Cursor;
 
     /// 入力文字列を repl に流し、出力全体を文字列で受け取る。
@@ -441,6 +498,59 @@ mod tests {
     fn state_persists_across_lines() {
         let out = run("(setq x 10)\n(+ x 1)\n");
         assert!(out.contains("11"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn unclosed_form_reads_the_rest_from_the_next_line() {
+        let out = run("(+ 1\n 2)\n");
+        assert!(out.contains("3"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn unclosed_form_can_span_more_than_two_lines() {
+        let out = run("(+ 1\n 2\n 3)\n");
+        assert!(out.contains("6"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn genuine_syntax_error_is_still_reported_immediately() {
+        // #t はどれだけ行を継ぎ足しても閉じない構文エラーなので、
+        // 次の行を待たずにその場でエラー表示するはず。
+        let out = run("#t\n(+ 1 2)\n");
+        assert!(out.contains(":error"), "出力: {out:?}");
+        assert!(out.contains("3"), "続く行は普通に評価されるはず: {out:?}");
+    }
+
+    #[test]
+    fn run_file_evaluates_each_form_in_the_file() {
+        let mut path = std::env::temp_dir();
+        path.push(format!("chiba-lisp-test-{}.lisp", std::process::id()));
+        std::fs::write(&path, "(+ 1 2)\n(defun sq (x) (* x x))\n(sq 5)\n").unwrap();
+
+        let mut out = Vec::new();
+        run_file(path.to_str().unwrap(), &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        std::fs::remove_file(&path).ok();
+
+        assert!(out.contains("3"), "出力: {out:?}");
+        assert!(out.contains("25"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn run_file_reports_a_syntax_error_and_stops() {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "chiba-lisp-test-syntax-{}.lisp",
+            std::process::id()
+        ));
+        std::fs::write(&path, "#t\n").unwrap();
+
+        let mut out = Vec::new();
+        run_file(path.to_str().unwrap(), &mut out).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        std::fs::remove_file(&path).ok();
+
+        assert!(out.contains(":error"), "出力: {out:?}");
     }
 
     #[test]
