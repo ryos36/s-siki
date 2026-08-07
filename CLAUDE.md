@@ -17,7 +17,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
   - `src/lib.rs` … 公開 API `read`/`read_with`/`read_all`/`print` ＋ エラーの S式化
 - `chiba-lisp-core/` … 評価器のランタイム中核（lib crate, import 名 `chiba_lisp_core`）。言語仕様（特殊形式・組み込み関数）は持たない
   - `src/value.rs` `src/cons.rs` `src/object.rs` `src/symbol.rs` `src/package.rs` `src/env.rs` `src/function.rs` `src/values.rs` `src/control.rs` … 値・ヒープ・シンボル・パッケージ・環境・関数・多値・非局所脱出の型
-  - `src/gc/` … GC。値は arena（添字参照）に置き、根はシャドースタック（`RootStack`）で明示管理。安全点は Alloc と EvalStep の2種類のみ。mark 段階まで実装（sweep は未実装）。`gc-stress` フィーチャで全安全点に全 GC + 検証を強制できる
+  - `src/gc/` … GC。値は arena（添字参照）に置き、根はシャドースタック（`RootStack`）で明示管理。安全点は Alloc と EvalStep の2種類のみ。mark-sweep（cons・object・env の3アリーナ）。`gc-stress` フィーチャで全安全点に全 GC + 検証を強制できる
   - `src/eval.rs` … eval/apply の骨格。`vm.specials`（`SpecialTable`）を通じて chiba-lisp が特殊形式を注入する
   - `src/boot.rs` … `COMMON-LISP`/`KEYWORD`/`COMMON-LISP-USER` の3パッケージと `NIL`/`T`/25個の特殊形式シンボルを揃えた `Vm` を作る
 - `chiba-lisp/` … lisp 本体（lib + bin、実行ファイル名 `cbcl`）。特殊形式の実装・組み込み関数・S式との橋渡しを持つ
@@ -41,16 +41,15 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 
 - パーサは **chumsky 0.13**（決め手は失敗位置の expected 集合を自動収集できること）。
 - Common Lisp 風: `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。
-- 数値基数: `0x`/`0b`/`0o`（C 風）と `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。値は `Int` 格納・**出力は 10 進**。
+- 数値基数: `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。`0x`/`0b`/`0o`（C 風）は既定の `ReaderConfig::ansi()` では無効（`c_radix: false`）で、`ReaderConfig::tools()` を使ったときだけ有効になる。値は `Int` 格納・**出力は 10 進**。
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` はパースエラー。`#(`（ベクタ）と `#\`（文字）は Scheme 固有ではなく ANSI Common Lisp の標準構文（CLHS 2.4.8.3 / 2.4.8.5）なので、既定（`ReaderConfig::ansi`）では受理する。
-- **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :found "文字" :expected ("候補" ...))`。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
+- **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))`。`:line`/`:col` は1始まりで `:span` の開始位置から算出。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
 - crate 間は path 依存（未公開のため）。公開すれば version 依存に切替可能。
 
 ## 注意点
 
-- chiba-s-siki のテストは現在 `#b`/`#o` を「拒否」と期待している。Common Lisp の `#b`/`#o` を実装したら**該当テストを「受理」へ反転**する。
 - printer は `()` を `nil` に、基数を 10 進に正規化する（往復は値で一致、表記は変わる）。
-- `:expected` は chumsky の `RichPattern` 表示のままで `"'x'"` のように二重クォートになる。
+- `:expected` の各候補は chumsky の `RichPattern` 表示が持つ単引用符を剥がしてあるので、printer の二重引用符と合わさって `"'x'"` のような二重クォートにはならない。
 
 ## コード規約
 

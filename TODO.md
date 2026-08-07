@@ -22,7 +22,7 @@
   - 逆引用符: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開する。`,@` の展開には組み込み関数 `append`（2引数版のみ）を使う。ネストしたバッククォート（二重の `` ` ``）は深さの区別が未実装のためエラーにする。
   - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
 - **GC**: mark-sweep。cons・object・env の3アリーナは mark 済みでない `Live` セルを sweep で解放し、再利用リストに積む。symbol は intern 済みなら常に生存扱いという簡略化があるため sweep の対象外（gensym した uninterned シンボルだけが理論上の対象だが見送っている）。`gc-stress` フィーチャで全安全点に全 GC を強制できる。
-- **テスト**: `cargo test --workspace` で 229 件（chiba-s-siki 52・chiba-lisp-core 82・chiba-lisp 95）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
+- **テスト**: `cargo test --workspace` で 239 件（chiba-s-siki 52・chiba-lisp-core 82・chiba-lisp 95・chiba-lisp の使い方説明書検証用統合テスト `tests/manual_examples.rs` 10）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
 - **配布**: chiba-s-siki を crates.io に公開済み（v0.3.0）。https://crates.io/crates/chiba-s-siki。今回 reader エラーに `:line`/`:col` を追加したがバージョンは未更新（公開判断は別途）。
 
 ## やるべきこと（優先順位・要相談）
