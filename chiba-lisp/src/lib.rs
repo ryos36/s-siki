@@ -1,11 +1,4 @@
-//! chiba-lisp: REPL のライブラリ本体。
-//!
-//! REPL のループを `repl` としてここに置き、`main.rs`（バイナリ `cbcl`）は
-//! それを標準入出力に接続して呼ぶだけにする。こうしておくと REPL の入出力を
-//! 文字列で検証するテストが、プロセスを起動せずに書ける。
-//!
-//! read（chiba-s-siki）→ bridge（`Sexp` を `Value` へ）→ eval（chiba-lisp-core）
-//! → print、という流れ。
+#![doc = include_str!("../README.md")]
 
 pub mod bridge;
 pub mod builtins;

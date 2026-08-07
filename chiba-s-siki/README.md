@@ -1,0 +1,74 @@
+# chiba-s-siki
+
+*A Common Lisp–style S-expression reader/printer library for Rust. Parses `:keyword`, `nil ≡ ()`,
+radix literals (`#x` `#b` `#o` `#nr`), vectors, characters, backquote, and reports parse errors as
+structured S-expressions rather than exceptions. Documentation is in Japanese.*
+
+Common Lisp 風の S式を読み書きするライブラリ。**構文だけ**を扱い、シンボルのインターンのような
+意味づけはしない（用途側で行う）。パーサは chumsky 0.13 を使うが、公開 API には出さない。
+
+## 使い方
+
+```rust
+use chiba_s_siki::{read, print};
+
+let sexp = read("(1 2 3)").expect("read");
+assert_eq!(print(&sexp), "(1 2 3)");
+```
+
+## エラーも S式
+
+`read` は失敗しても panic せず、`Result<Sexp, Sexp>` としてエラーも S式で返す。
+
+```rust
+use chiba_s_siki::{read, print};
+
+match read("#t") {
+    Ok(sexp) => { let _ = sexp; }
+    Err(err) => println!("{}", print(&err)),
+    // (:error :span (1 2) :line 1 :col 2 :found "t" :expected (...))
+}
+```
+
+`:line`/`:col` は1始まりで `:span` の開始位置から算出する。入力が途中で尽きた（閉じ括弧待ちなど）
+場合は `:found` が `nil` になる。複数のエラーはタグなしのリスト `((:error ...) (:error ...) ...)`
+になる。
+
+## 設定を変える
+
+既定の `read`/`read_with` は `ReaderConfig::ansi()`（ANSI Common Lisp 準拠寄り: シンボルを
+大文字化、`#x`/`#b`/`#o` は Common Lisp 風のみ、ベクタ・文字・逆引用符を受理）を使う。
+設定ファイル読み取りのような別用途には `ReaderConfig::tools()`（大文字変換なし、C 風の
+`0x`/`0b`/`0o` を許す、ベクタ・文字・逆引用符は無効）を使う。
+
+```rust
+use chiba_s_siki::{read_with, ReaderConfig};
+
+let _sexp = read_with("0xFF", ReaderConfig::tools()).expect("read");
+```
+
+ファイル中の複数フォームをまとめて読むには `read_all` を使う。
+
+```rust
+use chiba_s_siki::{read_all, ReaderConfig};
+
+let forms = read_all("(+ 1 2) (+ 3 4)", ReaderConfig::ansi()).expect("read_all");
+assert_eq!(forms.len(), 2);
+```
+
+## Common Lisp 風の構文
+
+- `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル
+- 数値基数: `#x`/`#b`/`#o`/`#nr`（Common Lisp 風）。出力は常に10進
+- `#(...)`（ベクタ）、`#\a`（文字）、`` ` `` `,` `,@`（逆引用符）— いずれも ANSI Common Lisp の
+  標準構文
+- `#t` `#f` `#nil` は Scheme 固有の構文として意図的に拒否する
+
+構文の詳細な一覧は、`chiba-lisp` の説明書内
+[docs/reference/reader-syntax.md](https://github.com/ryos36/s-siki/blob/main/docs/reference/reader-syntax.md)
+にある（このライブラリ自体は Common Lisp 特有の意味づけを持たないが、実例は `chiba-lisp` 側の
+説明書に集約している）。
+
+## ライセンス
+
+MIT

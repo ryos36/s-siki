@@ -1,11 +1,4 @@
-//! chiba-s-siki: Common Lisp 風 S式のライブラリ。
-//!
-//! 外部 crate からは `use chiba_s_siki::{read, print, ast::Sexp};` で使える。
-//! reader / printer / ast を公開し、chumsky を表に出さない簡易入口 read / print も用意する。
-//!
-//! `read`/`parser` は [`ReaderConfig::ansi`]（ANSI Common Lisp 準拠寄り）を使う。
-//! 設定ファイル読み取りなど別の用途には [`read_with`]/[`read_all`] と
-//! [`ReaderConfig::tools`] を使う。
+#![doc = include_str!("../README.md")]
 
 pub mod ast;
 pub mod config;
