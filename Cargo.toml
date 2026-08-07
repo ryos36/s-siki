@@ -6,6 +6,12 @@ exclude = ["lexpr-viewer", "winnow-viewer", "_DELETE"]
 
 [workspace.package]
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/ryos36/s-siki"
+authors = ["Ryos Suzuki"]
+# rust-toolchain.toml が 1.88.0 固定で、それ未満のビルドは CI で検証していないため
+# edition 2024 の下限（1.85）ではなく実際に検証しているバージョンを書く。
+rust-version = "1.88"
 
 [workspace.dependencies]
 chumsky = "0.13.0"

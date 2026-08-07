@@ -1,10 +1,14 @@
 [package]
 name = "chiba-s-siki"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
-license = "MIT"
+license.workspace = true
 description = "S式を読むCommon Lisp風のパーサライブラリ"
-repository = "https://github.com/ryos36/s-siki"
+repository.workspace = true
+readme = "README.md"
+keywords = ["lisp", "common-lisp", "s-expression", "parser", "reader"]
+categories = ["parser-implementations"]
+rust-version.workspace = true
 
 [dependencies]
 chumsky.workspace = true

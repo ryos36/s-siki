@@ -1,7 +1,16 @@
 [package]
 name = "chiba-lisp-core"
-version = "0.1.0"
+# 0.0.x: chiba-lisp の内部実装であり、外部からの直接利用は想定していないことを
+# 版数でも示す（cargo は 0.0.x の x 違いを互換とは見なさない）。
+version = "0.0.1"
 edition.workspace = true
+license.workspace = true
+description = "chiba-lisp（cbcl）の評価器ランタイム中核。内部実装であり単体利用は想定していない"
+repository.workspace = true
+readme = "README.md"
+keywords = ["lisp", "common-lisp", "interpreter"]
+categories = ["parser-implementations"]
+rust-version.workspace = true
 
 # ランタイム中核（値・ヒープ・GC・シンボル・パッケージ）。lib のみ。
 [dependencies]

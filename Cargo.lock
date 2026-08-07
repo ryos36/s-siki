@@ -52,11 +52,11 @@ dependencies = [
 
 [[package]]
 name = "chiba-lisp-core"
-version = "0.1.0"
+version = "0.0.1"
 
 [[package]]
 name = "chiba-s-siki"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chumsky",
 ]

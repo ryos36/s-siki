@@ -2,6 +2,13 @@
 name = "chiba-lisp"
 version = "0.1.0"
 edition.workspace = true
+license.workspace = true
+description = "Common Lisp風の小さなlisp処理系（実行ファイル名 cbcl）。学習・実験用"
+repository.workspace = true
+readme = "README.md"
+keywords = ["lisp", "common-lisp", "interpreter", "repl", "cbcl"]
+categories = ["command-line-utilities"]
+rust-version.workspace = true
 
 # 実行ファイル名は cbcl。REPL 本体は src/lib.rs 側にあり、main.rs はそれを呼ぶだけ。
 [[bin]]
@@ -9,5 +16,5 @@ name = "cbcl"
 path = "src/main.rs"
 
 [dependencies]
-chiba-s-siki = { path = "../chiba-s-siki" }
-chiba-lisp-core = { path = "../chiba-lisp-core" }
+chiba-s-siki = { path = "../chiba-s-siki", version = "0.4" }
+chiba-lisp-core = { path = "../chiba-lisp-core", version = "=0.0.1" }
