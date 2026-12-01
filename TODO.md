@@ -22,7 +22,7 @@
 ### A. すぐ行うこと（作業の土台・小さな修正）
 
 - **1. ローカルのブランチ `refactor/crate-boundary` を削除する（2026-12-08 ごろ）**: コミットはすべて main に入っている（`git merge-base --is-ancestor refactor/crate-boundary main` が成功する）。2026-12-01 に、1 週間ほど残してから削除すると決めた。削除は `git branch -d refactor/crate-boundary`（main に入っていないコミットがあれば拒否される）。
-- **17. main を push する**: 2026-12-01 の時点で、origin/main より進んでいる（CLHS の節番号の照合、TODO.md の番号の書き方の変更と、この記録。`git status -sb` で確かめられる）。push するかどうかはユーザが決める。
+- **17. main を push する**: 2026-12-01 の時点で、origin/main より進んでいる（CLHS の節番号の照合、CLHS を引用しない取り決め、TODO.md の書き方の変更。`git status -sb` で確かめられる）。push するかどうかはユーザが決める。
 - **18. 文字名 `Delete` の扱いを SBCL で確かめる**: reader は `#\Delete` を `#\Rubout` と同じ文字（U+007F）として読み、説明書の第 4 章にも使える名前として載っている。`Delete` は CLHS 13.1.7 Character Names の名前（Newline、Space と、半標準の Rubout、Page、Tab、Backspace、Return、Linefeed）に無い。13.1.7 に無い名前は処理系に委ねられているので、CLAUDE.md の方針により SBCL 2.4.7 が `#\Delete` を読むかを確かめ、読まなければ扱いを決める。
 
 ### B. 次に取り組む機能（取り組む順）
