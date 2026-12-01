@@ -1,6 +1,6 @@
 # s-siki / chiba-lisp — 状況メモ
 
-最終更新: 2026-08-07
+最終更新: 2026-12-01
 
 セッションをまたいで再開できるよう、進捗・todo・懸念を記録する生きたドキュメント。
 概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
@@ -22,7 +22,8 @@
   - 逆引用符: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開する。`,@` の展開には組み込み関数 `append`（2引数版のみ）を使う。ネストしたバッククォート（二重の `` ` ``）は深さの区別が未実装のためエラーにする。
   - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
 - **GC**: mark-sweep。cons・object・env の3アリーナは mark 済みでない `Live` セルを sweep で解放し、再利用リストに積む。symbol は intern 済みなら常に生存扱いという簡略化があるため sweep の対象外（gensym した uninterned シンボルだけが理論上の対象だが見送っている）。`gc-stress` フィーチャで全安全点に全 GC を強制できる。
-- **テスト**: `cargo test --workspace` で 239 件（chiba-s-siki 52・chiba-lisp-core 82・chiba-lisp 95・chiba-lisp の使い方説明書検証用統合テスト `tests/manual_examples.rs` 10）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
+- **テスト**: `cargo test --workspace` で 272 件（doc テストを除く。chiba-s-siki 52・chiba-lisp-core 98・chiba-lisp 122。chiba-lisp の内訳は単体 101、説明書検証用 `tests/manual_examples.rs` 10、逆引用符の挙動の記録 `tests/backquote_behavior.rs` 7、演算子のシンボルの一致 `tests/operator_symbol_match.rs` 4）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
+- **crate 間の関係の見直し**（2026-12-01、ブランチ `refactor/crate-boundary`。経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md)）: chiba-lisp-core が chiba-s-siki に依存し、`Sexp` と `Value` の相互変換（`src/sexp.rs`。`Value` から `Sexp` は今はアトムだけ）を持つ。`defun`/`defmacro`/`handler-bind`/`handler-case` は chiba-lisp が COMMON-LISP のシンボルで注入する（`src/operators.rs`）。値の表記の規則は chiba-s-siki の `print` に一本化し、`#\Space`、`#:FOO`、`COMMON-LISP::ZZZ` のように表示する（`NIL` は除く）。
 - **配布**: chiba-s-siki を crates.io に公開済み（v0.3.0）。https://crates.io/crates/chiba-s-siki。今回 reader エラーに `:line`/`:col` を追加したがバージョンは未更新（公開判断は別途）。
 
 ## やるべきこと（優先順位・要相談）

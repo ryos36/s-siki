@@ -86,3 +86,25 @@ crate の関係は 3 つあり、それぞれに崩れがあった。
 ## 利用側のアプリの扱い
 
 設計の理由に、特定の利用側アプリの名前を書かない。「こういう使い方をするアプリがあるかもしれない」という想定は理由にしてよいが、名前を出さず、想定であることが分かるように書く（CLAUDE.md の「特定のアプリを前提にしない」）。
+
+## 実施結果（2026-12-01）
+
+ブランチ `refactor/crate-boundary` に次のコミットを積んだ。
+
+1. `docs: 特定の利用側アプリの名前を外し、chumsky 選定の経緯を ADR にする`
+2. `docs: crate 間の関係を見直した経緯を記録し、先送りしたものを TODO にする`
+3. `refactor: Sexp と Value の相互変換を chiba-lisp-core に移す`（出力は変わらない）
+4. `test: 演算子の位置の keyword・uninterned シンボルで defun などが動く今の挙動を記録する`
+5. `refactor: defun・defmacro・handler-bind・handler-case を chiba-lisp から注入する`（`(:defun ...)` などが `UNDEFINED-FUNCTION` になる。それ以外の出力は変わらない）
+6. `feat(printer): アトムの表記の規則を chiba-s-siki の print に任せる`（出力が変わる）
+7. `docs: リファクタリングの結果を設計文書と TODO に反映する`
+
+確認の方法:
+
+- 各コミットで `cargo test --workspace`、`--features chiba-lisp-core/gc-stress`、`cargo clippy`、`cargo fmt --check` が通ることを確かめた。
+- 説明書と `chiba-lisp/README.md` の `cbcl>` の例 113 個を、コードを変える前に実行して基準とし、各コミットの後の出力と比べた。3・5 のコミットの後は基準と完全に一致した。6 のコミットの後に違ったのは、第 4 章の `#\Space` と `'#:foo` の 2 例だけで、どちらも予定していた変化だった。
+- 基準を取った時点で、説明書の記載と実際の出力が食い違っていた例が 3 つある（今回の変更とは関係なく、直していない）。
+  - 第 4 章の `#(1 2 3)`: 説明書は `Vector([...])` と省略して書いている（実際は Rust の内部表現 `Vector([Int(1), Int(2), Int(3)])` が出る）
+  - 第 7 章の `(f 1)`: 説明書は `(:PROGRAM-ERROR ...)` と省略して書いている
+  - 第 14 章の `#t`: `:expected` の最後の候補が、説明書では `"\"`、実際の出力では `"\\"`（説明書の誤り）
+
