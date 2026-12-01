@@ -1,6 +1,7 @@
-//! reader の挙動を切り替える設定。
+//! reader と printer の挙動を切り替える設定。
 //!
-//! 2 つの既定値を用意する。`ansi()` は ANSI Common Lisp 準拠寄りの設定、
+//! reader の設定（[`ReaderConfig`]）と printer の設定（[`PrinterConfig`]）の
+//! どちらにも、2 つの既定値を用意する。`ansi()` は ANSI Common Lisp 準拠寄りの設定、
 //! `tools()` は `ansi()` と 3 点（大文字・小文字、C 風の基数、ベクタ・文字・
 //! 逆引用符）だけが違う設定（詳しくは [`ReaderConfig::tools`]）。
 
@@ -85,5 +86,62 @@ impl ReaderConfig {
 impl Default for ReaderConfig {
     fn default() -> ReaderConfig {
         ReaderConfig::ansi()
+    }
+}
+
+/// シンボル名のうち大文字・小文字の区別がある文字を、印字でどう書くか
+/// （Common Lisp の `*print-case*` 相当）。
+///
+/// readtable-case が `Upcase` か `Downcase` のときにだけ効き、`Preserve` と
+/// `Invert` のときは使わない（SBCL 2.4.7 と同じ）。エスケープして `|...|` で
+/// 書く名前には効かない。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum PrintCase {
+    /// 大文字で書く。Common Lisp の既定。
+    #[default]
+    Upcase,
+    /// 小文字で書く。
+    Downcase,
+    /// 英数字の並び（単語）ごとに、先頭の文字を大文字、残りを小文字で書く
+    /// （`FOO-BAR` は `Foo-Bar`）。
+    Capitalize,
+}
+
+/// printer の設定。
+///
+/// シンボルを `|...|` でエスケープするかどうかは、印字した文字列を `readtable`
+/// の設定で読み直したときに同じシンボルに戻るかで決まるので、読み直すときの
+/// reader の設定を持つ（Common Lisp の printer が `*readtable*` を参照するのと
+/// 同じ）。
+#[derive(Clone, Copy, Debug)]
+pub struct PrinterConfig {
+    /// 印字した文字列を読み直すときの reader の設定。
+    pub readtable: ReaderConfig,
+    /// 大文字・小文字の書き方。
+    pub print_case: PrintCase,
+}
+
+impl PrinterConfig {
+    /// [`ReaderConfig::ansi`] で読み直す前提の設定。`print` はこれを使う。
+    pub const fn ansi() -> PrinterConfig {
+        PrinterConfig {
+            readtable: ReaderConfig::ansi(),
+            print_case: PrintCase::Upcase,
+        }
+    }
+
+    /// [`ReaderConfig::tools`] で読み直す前提の設定。大文字・小文字を変換
+    /// しない（`Preserve`）ので、名前は書かれたとおりに出る。
+    pub const fn tools() -> PrinterConfig {
+        PrinterConfig {
+            readtable: ReaderConfig::tools(),
+            print_case: PrintCase::Upcase,
+        }
+    }
+}
+
+impl Default for PrinterConfig {
+    fn default() -> PrinterConfig {
+        PrinterConfig::ansi()
     }
 }

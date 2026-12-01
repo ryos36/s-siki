@@ -359,6 +359,46 @@ fn apply_case(raw: &[TokenChar], cfg: ReaderConfig) -> String {
         .collect()
 }
 
+// ------------------------------------------------------------
+// printer が使う判定（エスケープせずに書いた名前を読み直すとどうなるか）
+// ------------------------------------------------------------
+
+/// エスケープせずにトークンの中に書いてよい文字か。トークンの構成文字のうち、
+/// パッケージ修飾子の `:` と、ディスパッチマクロ文字の `#` を除く。`#` は
+/// トークンの途中ならこの reader は普通の文字として読むが、SBCL 2.4.7 は
+/// 途中の `#` も `|A#|` のようにエスケープするので、それに合わせる。
+pub(crate) fn is_plain_name_char(c: char) -> bool {
+    is_token_char(c) && c != ':' && c != '#'
+}
+
+/// `text` の文字を、どれもエスケープされていない構成文字として並べる。
+fn unescaped_token(text: &str) -> Vec<TokenChar> {
+    text.chars()
+        .map(|ch| TokenChar { ch, escaped: false })
+        .collect()
+}
+
+/// `text` をエスケープせずに 1 つのトークンとして書いたとき、`cfg` で読むと
+/// 名前が `name` のシンボルになるか。`name` が NIL なら、`Sexp::Nil` になるかを
+/// 見る。`text` は [`is_plain_name_char`] の文字だけから成り、ドットだけでは
+/// ないこと（呼び出し側で確かめる）。
+pub(crate) fn plain_token_reads_as_symbol(text: &str, name: &str, cfg: ReaderConfig) -> bool {
+    let expected = if name == NIL_NAME {
+        Sexp::Nil
+    } else {
+        Sexp::Symbol(name.to_string())
+    };
+    matches!(interpret_token(&unescaped_token(text), cfg, text), Ok(s) if s == expected)
+}
+
+/// キーワードの名前、パッケージ修飾のパッケージ名と名前、uninterned の名前の
+/// 部分として `text` をエスケープせずに書いたとき、`cfg` で読むと `name` に
+/// なるか。これらの部分には数や NIL の解釈が無く、大文字・小文字の変換だけが
+/// 関わる。
+pub(crate) fn name_part_reads_as(text: &str, name: &str, cfg: ReaderConfig) -> bool {
+    apply_case(&unescaped_token(text), cfg) == name
+}
+
 /// NIL の名前。読んだシンボルの名前がこれなら `Sexp::Nil` にする。
 pub(crate) const NIL_NAME: &str = "NIL";
 
@@ -922,11 +962,26 @@ mod tests {
             case,
             ..ReaderConfig::ansi()
         };
-        assert_eq!(parse_with("NIL", with_case(ReadtableCase::Downcase)), sym("nil"));
-        assert_eq!(parse_with("nil", with_case(ReadtableCase::Downcase)), sym("nil"));
-        assert_eq!(parse_with("|NIL|", with_case(ReadtableCase::Downcase)), Sexp::Nil);
-        assert_eq!(parse_with("nil", with_case(ReadtableCase::Invert)), Sexp::Nil);
-        assert_eq!(parse_with("NIL", with_case(ReadtableCase::Invert)), sym("nil"));
+        assert_eq!(
+            parse_with("NIL", with_case(ReadtableCase::Downcase)),
+            sym("nil")
+        );
+        assert_eq!(
+            parse_with("nil", with_case(ReadtableCase::Downcase)),
+            sym("nil")
+        );
+        assert_eq!(
+            parse_with("|NIL|", with_case(ReadtableCase::Downcase)),
+            Sexp::Nil
+        );
+        assert_eq!(
+            parse_with("nil", with_case(ReadtableCase::Invert)),
+            Sexp::Nil
+        );
+        assert_eq!(
+            parse_with("NIL", with_case(ReadtableCase::Invert)),
+            sym("nil")
+        );
         assert_eq!(parse_with("nil", ReaderConfig::tools()), sym("nil"));
         assert_eq!(parse_with("NIL", ReaderConfig::tools()), Sexp::Nil);
     }

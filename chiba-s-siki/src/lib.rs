@@ -7,7 +7,7 @@ pub mod printer;
 mod reader;
 
 use crate::ast::Sexp;
-pub use crate::config::{ReaderConfig, ReadtableCase};
+pub use crate::config::{PrintCase, PrinterConfig, ReaderConfig, ReadtableCase};
 use crate::reader::ReadError;
 use chumsky::Parser;
 use chumsky::error::RichReason;
@@ -156,15 +156,25 @@ fn strip_redundant_quotes(s: String) -> String {
     }
 }
 
-/// S式を Common Lisp 風の文字列に整形する。
+/// S式を Common Lisp 風の文字列に整形する（[`PrinterConfig::ansi`]）。
+///
+/// シンボルは、[`read`] で読み直すと同じシンボルに戻るように書く。既定では
+/// 名前を大文字で書き（`Sexp::Nil` は `NIL`）、小文字を含む名前などは `|foo|` の
+/// ようにエスケープする。
 pub fn print(sexp: &ast::Sexp) -> String {
-    printer::to_string(sexp)
+    print_with(sexp, PrinterConfig::ansi())
+}
+
+/// [`print`] の設定を指定できる版。印字した文字列は `cfg.readtable` の設定で
+/// [`read_with`] で読み直すと同じシンボルに戻る。
+pub fn print_with(sexp: &ast::Sexp, cfg: PrinterConfig) -> String {
+    printer::to_string_with(sexp, cfg)
 }
 
 #[cfg(test)]
 mod tests {
     use crate::ast::Sexp;
-    use crate::{ReaderConfig, print, read, read_all, read_with};
+    use crate::{PrinterConfig, ReaderConfig, print, print_with, read, read_all, read_with};
 
     /// read の後に print、その結果を再び read すると元の値に一致すること。
     fn roundtrip(s: &str) {
@@ -199,9 +209,29 @@ mod tests {
 
     #[test]
     fn print_normalizes_to_decimal_and_nil() {
-        // 基数は値に持たないので 10 進出力。() は nil に正規化。
+        // 基数は値に持たないので 10 進出力。() は NIL に正規化。
         assert_eq!(print(&read("#xFF").unwrap()), "255");
-        assert_eq!(print(&read("()").unwrap()), "nil");
+        assert_eq!(print(&read("()").unwrap()), "NIL");
+        assert_eq!(print(&read("(car nil)").unwrap()), "(CAR NIL)");
+    }
+
+    #[test]
+    fn print_with_tools_keeps_names_as_written() {
+        // tools() は大文字・小文字を変換しないので、名前は読んだとおりに出る。
+        let tools = |s: &str| {
+            print_with(
+                &read_with(s, ReaderConfig::tools()).unwrap(),
+                PrinterConfig::tools(),
+            )
+        };
+        assert_eq!(tools("(foo Bar :kw nil NIL)"), "(foo Bar :kw nil NIL)");
+        // C 風の基数で数として読める名前はエスケープする。
+        assert_eq!(tools("|0x10|"), "|0x10|");
+        // 既定の設定では、同じ名前を読み直せるようにエスケープする。
+        assert_eq!(
+            print(&read_with("(foo Bar)", ReaderConfig::tools()).unwrap()),
+            "(|foo| |Bar|)"
+        );
     }
 
     #[test]
