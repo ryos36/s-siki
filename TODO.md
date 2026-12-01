@@ -32,8 +32,6 @@
 
 1. **ローカルのブランチ `refactor/crate-boundary` を削除する（2026-12-08 ごろ）**: コミットはすべて main に入っている（`git merge-base --is-ancestor refactor/crate-boundary main` が成功する）。2026-12-01 に、1 週間ほど残してから削除すると決めた。削除は `git branch -d refactor/crate-boundary`（main に入っていないコミットがあれば拒否される）。
 
-2. **CLHS の節番号を根拠にした記述を、本文と照合する**: コードとテストのコメントに CLHS の節番号を挙げた箇所が 23 か所ある（2026-12-01 時点。chiba-s-siki の `reader.rs` 9、`printer.rs` 4、`lib.rs` 1、chiba-lisp の `printer.rs` 6、`operators.rs` 2、chiba-lisp-core の `eval.rs` 1。`grep -rn CLHS --include=*.rs` で一覧が出る）。同じ書き方から、本文と逆のことを書いた誤りが 1 件出ている（空白文字の印字。docs/design/crate-boundary-refactor.md の「訂正」）。1 か所ずつ本文と照合し、照合したものは本文を引用する形に直す。仕様が処理系に委ねている箇所は、SBCL でも確かめて処理系と版を書く（CLAUDE.md の「SBCL に合わせる」方針）。2026-12-01 に本文と SBCL で確かめ済みなのは、空白文字・NUL 文字の印字（22.1.3.2、13.1.7）、`:0.1` の読み方（2.3.5、2.3.1.1）、シンボルの印字（22.1.3.3.1）。
-
 ### B. 次に取り組む機能（取り組む順）
 
 3. **大文字・小文字の扱いとシンボルのエスケープ表示**（SBCL にならう）: `readtable-case`、`*print-case*`、`nil` の綴り、`|foo|` の表示をまとめて行う。REPL の出力が変わるので、次の公開の前、prelude 機構より先に行う。
