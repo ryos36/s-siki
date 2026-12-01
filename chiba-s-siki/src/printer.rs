@@ -659,11 +659,11 @@ mod tests {
                     let mut cfg = config(case, print_case);
                     cfg.readtable.c_radix = c_radix;
                     for form in &forms {
-                        // 名前が空のキーワード・uninterned・パッケージ修飾は、この
-                        // reader では読めない（`:||` が `:` と同じ誤りになる）ので
-                        // 除く。SBCL 2.4.7 は `:||` を読める。
+                        // 名前が空のキーワードとパッケージ修飾は、この reader では
+                        // 読めない（`:||` が `:` と同じ誤りになる）ので除く。
+                        // SBCL 2.4.7 は `:||` を読める。
                         let empty_part = match form {
-                            Sexp::Keyword(n) | Sexp::Uninterned(n) => n.is_empty(),
+                            Sexp::Keyword(n) => n.is_empty(),
                             Sexp::Qualified { package, name, .. } => {
                                 package.is_empty() || name.is_empty()
                             }
