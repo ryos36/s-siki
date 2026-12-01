@@ -46,10 +46,13 @@
 `read` が失敗すると、例外ではなく S式が返る:
 
 ```
-(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))
+(:error :kind :end-of-input    :span (開始 終了) :line 行 :col 列 :expected ("候補" ...))
+(:error :kind :unexpected-char :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))
+(:error :kind :invalid         :span (開始 終了) :line 行 :col 列 :reason :種類 :text "対象")
 ```
 
+- `:kind` はエラーの種類。`:end-of-input` は入力が途中で尽きた（閉じ括弧待ちなど）、`:unexpected-char` は許されない文字があった、`:invalid` は読んだ後の検査で誤りと分かった
 - `:line`/`:col` は1始まり、`:span` の開始位置から算出
-- 入力が途中で尽きた（閉じ括弧待ちなど）場合は `:found nil`
+- `:reason` は誤りの種類の keyword（一覧は [14. 構文エラーの読み方](../manual/14-reader-errors.md)）。`:text` は対象の文字列で、対象が無い誤りでは省く
 - 複数のエラーはタグなしのリスト `((:error ...) (:error ...) ...)` になる
 - `:expected` の各候補は chumsky の内部表示（英語のまま）

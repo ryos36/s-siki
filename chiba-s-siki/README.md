@@ -26,13 +26,20 @@ use chiba_s_siki::{read, print};
 match read("#t") {
     Ok(sexp) => { let _ = sexp; }
     Err(err) => println!("{}", print(&err)),
-    // (:error :span (1 2) :line 1 :col 2 :found "t" :expected (...))
+    // (:error :kind :unexpected-char :span (1 2) :line 1 :col 2 :found "t" :expected (...))
 }
 ```
 
-`:line`/`:col` は1始まりで `:span` の開始位置から算出する。入力が途中で尽きた（閉じ括弧待ちなど）
-場合は `:found` が `nil` になる。複数のエラーはタグなしのリスト `((:error ...) (:error ...) ...)`
-になる。
+エラーの種類は `:kind` で示し、種類ごとに持つ項目が違う。
+
+- `:end-of-input`: 入力が途中で尽きた（閉じ括弧待ちなど）。`:expected` を持つ
+- `:unexpected-char`: そこで許されない文字があった。`:found` と `:expected` を持つ
+- `:invalid`: 構文としては読めたが、その後の検査で誤りと分かった（未知の文字名など）。
+  誤りの種類を表す keyword の `:reason`（`:unknown-character-name` など）と、対象の文字列の
+  `:text` を持つ（対象が無い誤りでは `:text` を省く）
+
+`:line`/`:col` は1始まりで `:span` の開始位置から算出する。複数のエラーはタグなしのリスト
+`((:error ...) (:error ...) ...)` になる。
 
 ## 設定を変える
 

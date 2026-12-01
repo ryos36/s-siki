@@ -56,7 +56,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - Common Lisp 風: `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。
 - 数値基数: `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。`0x`/`0b`/`0o`（C 風）は既定の `ReaderConfig::ansi()` では無効（`c_radix: false`）で、`ReaderConfig::tools()` を使ったときだけ有効になる。値は `Int` 格納・**出力は 10 進**。
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` はパースエラー。`#(`（ベクタ）と `#\`（文字）は Scheme 固有ではなく ANSI Common Lisp の標準構文（CLHS 2.4.8.3 Sharpsign Left-Parenthesis と 2.4.8.1 Sharpsign Backslash）なので、既定（`ReaderConfig::ansi`）では受理する。
-- **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))`。`:line`/`:col` は1始まりで `:span` の開始位置から算出。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
+- **エラーも S式**: `read` の Err は `(:error :kind 種類 :span (開始 終了) :line 行 :col 列 ...)`。種類は `:kind` で明示し、項目の値から推し量らない（2026-12-02 に決定）。`:end-of-input`（入力が途中で尽きた。`:expected` を持つ）、`:unexpected-char`（`:found "文字" :expected ("候補" ...)` を持つ）、`:invalid`（読んだ後の検査の誤り。`:reason :種類 :text "対象"` を持つ。`:reason` は文言ではなく keyword で、文言は表示する側が作る）。`:line`/`:col` は1始まりで `:span` の開始位置から算出。複数はタグなしで `((:error ...) (:error ...) ...)`。
 - crate 間は path と version の両方を指定して依存する（3 crate とも crates.io に公開済み）。
 - **CLHS が処理系ごとに違ってよいとしている箇所は SBCL に合わせる**（2026-12-01 に決定）: 未規定（unspecified）、未定義（undefined）、処理系依存（implementation-dependent）、処理系定義（implementation-defined）、半標準（semi-standard。CLHS 13.1.7 の文字名など）といった、CLHS が処理系に委ねている箇所のうち、reader の読み方と printer の書き方は SBCL の挙動に合わせる。合わせたときや確かめたときは、処理系と版を記録する（例: SBCL 2.4.7）。
   - 対象外: 処理系の内部に由来するもの（エラーメッセージの文面、内部の名前など）。cbcl が意図して SBCL と違えると決めた箇所（決めたら、その箇所と理由をここに列挙する。2026-12-01 時点では無い）。

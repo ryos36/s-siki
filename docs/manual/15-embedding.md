@@ -14,7 +14,7 @@ assert_eq!(print(&sexp), "(1 2 3)");
 ```rust
 match read("#t") {
     Ok(sexp) => { /* ... */ }
-    Err(err) => println!("{}", print(&err)), // (:error :span ... :found "t" ...)
+    Err(err) => println!("{}", print(&err)), // (:error :kind :unexpected-char ... :found "t" ...)
 }
 ```
 
