@@ -152,4 +152,12 @@ mod tests {
         assert_eq!(crate::read("#\\Nul").unwrap(), Sexp::Char('\0'));
         assert_eq!(crate::read("#\\Null").unwrap(), Sexp::Char('\0'));
     }
+
+    #[test]
+    fn rubout_prints_as_rubout_and_delete_reads_back() {
+        // SBCL 2.4.7 と同じく #\Rubout と印字し、#\Rubout と #\Delete の両方を読む。
+        assert_eq!(to_string(&Sexp::Char('\u{7f}')), "#\\Rubout");
+        assert_eq!(crate::read("#\\Rubout").unwrap(), Sexp::Char('\u{7f}'));
+        assert_eq!(crate::read("#\\Delete").unwrap(), Sexp::Char('\u{7f}'));
+    }
 }
