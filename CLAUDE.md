@@ -12,7 +12,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - `chiba-s-siki/` … S式ライブラリ（lib crate, import 名 `chiba_s_siki`）。**構文だけ**を担当し、意味づけ（シンボルのインターン等）はしない
   - `src/ast.rs` … `Sexp` 型（`#[non_exhaustive]`。Nil/Symbol/Keyword/Qualified/Uninterned/Int/Float/Str/Char/List/Dotted/Vector/Backquote/Comma/CommaAt）
   - `src/reader.rs` … 文字列を Sexp に変換（chumsky 0.13 でリスト・文字列等の構造を、トークン蓄積+解釈でシンボル・数値等を読む）
-  - `src/config.rs` … `ReaderConfig`/`ReadtableCase`（既定は ANSI 準拠。`tools()` は vsm-linker 等の設定ファイル読み取り用途）
+  - `src/config.rs` … `ReaderConfig`/`ReadtableCase`（既定は ANSI 準拠。`tools()` は設定ファイルなど Lisp のプログラム以外のデータを読む用途）
   - `src/printer.rs` … Sexp を文字列に変換（Common Lisp 風）
   - `src/lib.rs` … 公開 API `read`/`read_with`/`read_all`/`print` ＋ エラーの S式化
 - `chiba-lisp-core/` … 評価器のランタイム中核（lib crate, import 名 `chiba_lisp_core`）。言語仕様（特殊形式・組み込み関数）は持たない
@@ -31,6 +31,15 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 
 名前: パッケージ `chiba-lisp` / 実行ファイル `cbcl` / ライブラリ import 名 `chiba_s_siki` / `chiba_lisp_core`。
 
+## ドキュメント（`docs/`）
+
+- `docs/design/` … 設計方針（検討中のものを含む。各ファイル冒頭の「状態」を見る）
+  - `sexp-value-interface.md` … chiba-lisp-core と chiba-s-siki の相互 I/F、各 crate の立ち位置
+  - `crate-boundary-refactor.md` … crate 間の関係を見直した経緯（2026-12-01）。合意した事項、選ばなかった案、先送りしたもの
+- `docs/internal/adr/` … 個別の判断の記録（ADR）
+- `docs/manual/` … `cbcl` の使い方説明書
+- `docs/reference/` … 特殊形式・組み込み関数・コンディション・reader 構文の一覧
+
 ## ビルド・テスト・実行
 
 - テスト: ルートで `cargo test --workspace`
@@ -45,6 +54,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` はパースエラー。`#(`（ベクタ）と `#\`（文字）は Scheme 固有ではなく ANSI Common Lisp の標準構文（CLHS 2.4.8.3 / 2.4.8.5）なので、既定（`ReaderConfig::ansi`）では受理する。
 - **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))`。`:line`/`:col` は1始まりで `:span` の開始位置から算出。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
 - crate 間は path 依存（未公開のため）。公開すれば version 依存に切替可能。
+- **特定のアプリを前提にしない**: 設計の理由やコメント・文書に、特定の利用側アプリの名前を書かない。「こういう使い方をするアプリがあるかもしれない」という想定は理由にしてよいが、名前を出さず用途だけで書く（例: 「設定ファイルなど、Lisp のプログラム以外のデータを読む用途」）。
 
 ## 注意点
 
