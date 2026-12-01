@@ -17,7 +17,7 @@
 | `0.75` / `5.` / `.5` | 浮動小数（`5.` は整数を10進で明示する記法として整数 `5` になる） |
 | `#xFF` `#b1010` `#o17` | Common Lisp 風の基数（16進・2進・8進） |
 | `#16rFF` | `#`基数`r`digits 形式。基数は2〜36 |
-| `0xFF` `0b1010` `0o17` | C風の基数。**既定では無効**（`ReaderConfig::ansi()` は `c_radix: false`）。`ReaderConfig::tools()` を使ったときだけ有効で、そちらでは無効になる項目もある |
+| `0xFF` `0b1010` `0o17` | C風の基数。**既定では無効**（`ReaderConfig::ansi()` は `c_radix: false`）。`ReaderConfig::tools()` を使ったときだけ有効で、そちらでは無効になる項目もある。符号は接頭辞の前（`-0xFF`）だけで、`0x-5` は数ではなくシンボル |
 | `"a\nb\"c"` | 文字列（`\\` `\"` `\n` `\t` `\r` をエスケープ） |
 | `#\a` | 文字 |
 | `#\Space` `#\Newline` `#\Linefeed` `#\Tab` `#\Return` `#\Backspace` `#\Page` `#\Rubout` `#\Delete` `#\Nul` `#\Null` | 文字名（大小文字は無視） |

@@ -407,6 +407,30 @@ mod tests {
     }
 
     #[test]
+    fn c_radix_integer() {
+        // tools() の C 風の基数。
+        let tools = |s: &str| read_with(s, ReaderConfig::tools());
+        assert_eq!(tools("0xFF"), Ok(Sexp::Int(255)));
+        assert_eq!(tools("-0x8000000000000000"), Ok(Sexp::Int(i64::MIN)));
+        assert_eq!(tools("0x7FFFFFFFFFFFFFFF"), Ok(Sexp::Int(i64::MAX)));
+        // i64 に収まらなければ、シンボルにせず誤りにする。
+        for src in ["0xFFFFFFFFFFFFFFFFFFFF", "-0x8000000000000001"] {
+            let err = tools(src).unwrap_err();
+            assert_eq!(get(&err, "reason"), Some(&kw("integer-too-large")), "{src}");
+            assert_eq!(
+                get(&err, "text"),
+                Some(&Sexp::Str(src.to_string())),
+                "{src}"
+            );
+        }
+        // 桁の側の符号や、その基数で使えない文字は、数ではなくシンボル。
+        // 以前は 0x-5 が -5 と読まれ、-0x-8000000000000000 は panic していた。
+        for src in ["0x-5", "0x+5", "-0x-8000000000000000", "0xZZ", "0x"] {
+            assert_eq!(tools(src), Ok(Sexp::Symbol(src.to_string())), "{src}");
+        }
+    }
+
+    #[test]
     fn tokens_that_are_not_numbers_stay_symbols() {
         // 数の構文に合わないトークンは、今までどおりシンボル。
         for (src, name) in [

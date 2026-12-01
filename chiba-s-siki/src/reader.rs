@@ -255,7 +255,7 @@ fn interpret_token(raw: &[TokenChar], cfg: ReaderConfig, source: &str) -> Result
     if !has_escape {
         let literal: String = raw.iter().map(|tc| tc.ch).collect();
         if cfg.c_radix {
-            if let Some(sexp) = try_c_radix(&literal) {
+            if let Some(sexp) = try_c_radix(&literal)? {
                 return Ok(sexp);
             }
         }
@@ -449,7 +449,10 @@ fn is_overflow(err: &std::num::ParseIntError) -> bool {
 }
 
 /// C 風の基数リテラル `0x`/`0b`/`0o`（`ReaderConfig::c_radix` が有効なときだけ試す）。
-fn try_c_radix(s: &str) -> Option<Sexp> {
+/// 符号は接頭辞の前の `-` だけを認める。接頭辞の後はその基数の桁だけで、
+/// 桁の側の符号（`0x-5`、`0x+5`）は認めない（数ではないのでシンボルになる）。
+/// 桁が i64 に収まらないときは `:integer-too-large` の誤りにする。
+fn try_c_radix(s: &str) -> Result<Option<Sexp>, Invalid> {
     let (negative, rest) = match s.strip_prefix('-') {
         Some(r) => (true, r),
         None => (false, s),
@@ -461,13 +464,24 @@ fn try_c_radix(s: &str) -> Option<Sexp> {
     } else if let Some(d) = rest.strip_prefix("0o") {
         (8, d)
     } else {
-        return None;
+        return Ok(None);
     };
-    if digits.is_empty() {
-        return None;
+    // i64::from_str_radix は先頭の符号を受け付けるので、桁だけであることを先に確かめる。
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Ok(None);
     }
-    let v = i64::from_str_radix(digits, radix).ok()?;
-    Some(Sexp::Int(if negative { -v } else { v }))
+    // 符号を付けたまま変換するので、i64 の最小値も読め、符号の反転で溢れることもない。
+    let signed = if negative {
+        format!("-{digits}")
+    } else {
+        digits.to_string()
+    };
+    match i64::from_str_radix(&signed, radix) {
+        Ok(v) => Ok(Some(Sexp::Int(v))),
+        Err(err) if is_overflow(&err) => Err(Invalid::new(InvalidReason::IntegerTooLarge, s)),
+        // 桁がその基数の数字だけであることは上で確かめてあるので、ここには来ない。
+        Err(_) => Ok(None),
+    }
 }
 
 /// `#x`/`#b`/`#o`/`#nr` の符号と桁を、`radix` 進の整数にする。
