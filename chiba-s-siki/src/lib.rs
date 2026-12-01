@@ -315,7 +315,8 @@ mod tests {
     fn invalid_error_has_reason_and_text() {
         // 読んだ後の検査の誤り。:found と :expected は持たない。
         for (src, reason, text) in [
-            ("#\\Del", "unknown-character-name", Some("Del")),
+            // 未知の文字名の例には、標準の文字名の綴り間違いを使う（Space → Spce）。
+            ("#\\Spce", "unknown-character-name", Some("Spce")),
             ("#40r1", "invalid-radix", Some("40")),
             // :text は誤りの対象の文字列。:invalid-digit の対象は桁で、符号は含まない。
             ("#2r12", "invalid-digit", Some("12")),
@@ -515,7 +516,8 @@ mod tests {
 
     #[test]
     fn every_invalid_error_in_one_input_is_reported() {
-        let err = read("(#\\Del #\\Foo)").unwrap_err();
+        // 未知の文字名（標準の文字名の綴り間違い）が 2 つあると、2 件とも出る。
+        let err = read("(#\\Spce #\\Retrun)").unwrap_err();
         let texts: Vec<_> = errors(&err)
             .into_iter()
             .map(|e| get(e, "text").cloned())
@@ -523,8 +525,8 @@ mod tests {
         assert_eq!(
             texts,
             [
-                Some(Sexp::Str("Del".to_string())),
-                Some(Sexp::Str("Foo".to_string()))
+                Some(Sexp::Str("Spce".to_string())),
+                Some(Sexp::Str("Retrun".to_string()))
             ]
         );
     }
@@ -542,16 +544,24 @@ mod tests {
         // 閉じていない形の中の検査の誤りは、リストの読み直しで消え、
         // :end-of-input だけが残る（chumsky が選択肢を試し直すときに、
         // 記録したエラーを消すため）。
-        for src in ["(#\\Del", "(a #\\Del"] {
+        for src in ["(#\\Spce", "(a #\\Spce"] {
             let err = read(src).unwrap_err();
             assert_eq!(
                 get(&err, "kind"),
                 Some(&kw("end-of-input")),
                 "{src}: {err:?}"
             );
+            // 中の名前が本当に未知の文字名であること（閉じると :invalid が出る）。
+            // これが無いと、名前が読めるものに変わっても上の確かめは通ってしまう。
+            let closed = read(&format!("{src})")).unwrap_err();
+            assert_eq!(
+                get(&closed, "reason"),
+                Some(&kw("unknown-character-name")),
+                "{src}): {closed:?}"
+            );
         }
         // 読み終えた形の検査の誤りの後に、閉じていない形が続くと、2 件が並ぶ。
-        let err = read_all("#\\Del (", ReaderConfig::ansi()).unwrap_err();
+        let err = read_all("#\\Spce (", ReaderConfig::ansi()).unwrap_err();
         let kinds: Vec<_> = errors(&err)
             .into_iter()
             .map(|e| get(e, "kind").cloned())

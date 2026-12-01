@@ -548,7 +548,8 @@ mod tests {
         // 入力の途中とみなされ、次の行が飲み込まれていた。
         // i64 に収まらない整数は、以前はシンボルとして読まれ、評価すると
         // UNBOUND-VARIABLE になっていた。
-        for bad in [":", "(. b)", "foo::", "#\\Del", "99999999999999999999"] {
+        // #\Spce は、標準の文字名 Space の綴り間違い（未知の文字名）。
+        for bad in [":", "(. b)", "foo::", "#\\Spce", "99999999999999999999"] {
             let out = run(&format!("{bad}\n(+ 1 2)\n"));
             assert!(out.contains(":kind :invalid"), "{bad}: 出力: {out:?}");
             assert!(
@@ -560,9 +561,10 @@ mod tests {
 
     #[test]
     fn invalid_inside_unclosed_form_is_reported_after_closing() {
-        // (#\Del の時点では、検査の誤りはリストの読み直しで消え、
+        // (#\Spce の時点では、検査の誤りはリストの読み直しで消え、
         // :end-of-input だけが残るので、次の行を読み足す。閉じると :invalid が出る。
-        let out = run("(#\\Del\n)\n");
+        // （#\Spce は、標準の文字名 Space の綴り間違い）
+        let out = run("(#\\Spce\n)\n");
         assert!(
             out.contains(":reason :unknown-character-name"),
             "出力: {out:?}"
@@ -573,7 +575,7 @@ mod tests {
     fn invalid_followed_by_unclosed_form_is_reported_immediately() {
         // 検査の誤りと、閉じていない形が 1 行に並ぶと、エラーは複数になる。
         // :end-of-input を含んでいても、その場で表示する。
-        let out = run("#\\Del (\n(+ 1 2)\n");
+        let out = run("#\\Spce (\n(+ 1 2)\n");
         assert!(
             out.contains(":reason :unknown-character-name"),
             "出力: {out:?}"

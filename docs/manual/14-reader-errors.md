@@ -42,9 +42,11 @@ REPL の複数行入力（[2. 導入と起動](02-install-and-run.md)）はこ�
 
 ## `:invalid` の `:reason`
 
+次の例の `Spce` は、文字名 `Space` の綴り間違い。
+
 ```
-cbcl> #\Del
-(:error :kind :invalid :span (0 5) :line 1 :col 1 :reason :unknown-character-name :text "Del")
+cbcl> #\Spce
+(:error :kind :invalid :span (0 6) :line 1 :col 1 :reason :unknown-character-name :text "Spce")
 ```
 
 `:reason` は文言ではなく keyword で返す。エラーの S式はプログラムが読むデータなので、
@@ -75,7 +77,7 @@ cbcl> #\Del
 ```
 
 閉じていない形の中に検査の誤りがあると、検査の誤りは出ずに `:end-of-input` だけになることがある
-（`(#\Del` など）。閉じた後に読み直すと、検査の誤りが出る。
+（`(#\Spce` など）。閉じた後に読み直すと、検査の誤りが出る。
 
 ## この章で扱った形式のうち cbcl に無いもの
 
