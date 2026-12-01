@@ -101,7 +101,7 @@ crate の関係は 3 つあり、それぞれに崩れがあった。
 
 確認の方法:
 
-- 各コミットで `cargo test --workspace`、`--features chiba-lisp-core/gc-stress`、`cargo clippy`、`cargo fmt --check` が通ることを確かめた。
+- コードを変えたコミット（3〜6）ごとに `cargo test --workspace`、`--features chiba-lisp-core/gc-stress`、`cargo clippy`、`cargo fmt --check` が通ることを確かめた（文書だけのコミット 1・2・7 では実行していない）。
 - 説明書と `chiba-lisp/README.md` の `cbcl>` の例 113 個を、コードを変える前に実行して基準とし、各コミットの後の出力と比べた。3・5 のコミットの後は基準と完全に一致した。6 のコミットの後に違ったのは、第 4 章の `#\Space` と `'#:foo` の 2 例だけで、どちらも予定していた変化だった。
 - 基準を取った時点で、説明書の記載と実際の出力が食い違っていた例が 3 つある（今回の変更とは関係なく、直していない）。
   - 第 4 章の `#(1 2 3)`: 説明書は `Vector([...])` と省略して書いている（実際は Rust の内部表現 `Vector([Int(1), Int(2), Int(3)])` が出る）
