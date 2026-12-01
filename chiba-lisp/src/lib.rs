@@ -546,7 +546,9 @@ mod tests {
         // 読んだ後の検査の誤り（:invalid）は、続きを入力しても直らないので、
         // 次の行を待たずにその場で表示する。以前は :found nil になって
         // 入力の途中とみなされ、次の行が飲み込まれていた。
-        for bad in [":", "(. b)", "foo::", "#\\Del"] {
+        // i64 に収まらない整数は、以前はシンボルとして読まれ、評価すると
+        // UNBOUND-VARIABLE になっていた。
+        for bad in [":", "(. b)", "foo::", "#\\Del", "99999999999999999999"] {
             let out = run(&format!("{bad}\n(+ 1 2)\n"));
             assert!(out.contains(":kind :invalid"), "{bad}: 出力: {out:?}");
             assert!(

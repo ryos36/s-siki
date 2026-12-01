@@ -37,7 +37,7 @@ pub(crate) enum InvalidReason {
     InvalidRadix,
     /// `#nr` の桁に、その基数で使えない文字がある。
     InvalidDigit,
-    /// `#x`/`#b`/`#o`/`#nr` の値が、整数の表現（i64）に収まらない。
+    /// 整数の値が、整数の表現（i64）に収まらない。
     IntegerTooLarge,
     /// [`ReaderConfig`] で無効にした構文（ベクタ・文字・逆引用符）。
     DisabledSyntax,
@@ -259,7 +259,7 @@ fn interpret_token(raw: &[TokenChar], cfg: ReaderConfig, source: &str) -> Result
                 return Ok(sexp);
             }
         }
-        if let Some(sexp) = try_number(&literal) {
+        if let Some(sexp) = try_number(&literal)? {
             return Ok(sexp);
         }
         if is_nil_name(&literal) {
@@ -357,10 +357,15 @@ fn is_nil_name(s: &str) -> bool {
 }
 
 /// 10進の整数・浮動小数として解釈できるか試す。トークン全体を数として
-/// 消費しきれなければ None（呼び出し側はシンボルへフォールバックする）。
+/// 消費しきれなければ `Ok(None)`（呼び出し側はシンボルへフォールバックする）。
 /// 整数末尾の "." （例 "5."）は10進を明示する記法として受理し、
 /// 整数部が空でも小数部があれば浮動小数として受理する（例 ".5"）。
-fn try_number(s: &str) -> Option<Sexp> {
+///
+/// 整数の構文に合うのに i64 に収まらないときは、シンボルにせず
+/// `:integer-too-large` の誤りにする（CLHS では整数の大きさに上限が無く、
+/// SBCL は多倍長整数として読む。cbcl は多倍長整数を持たないので、黙って
+/// シンボルとして読むのではなく、読めないことを知らせる）。
+fn try_number(s: &str) -> Result<Option<Sexp>, Invalid> {
     let chars: Vec<char> = s.chars().collect();
     let mut i = 0;
     let negative = match chars.first() {
@@ -410,21 +415,37 @@ fn try_number(s: &str) -> Option<Sexp> {
     }
 
     if i != chars.len() || (int_digits == 0 && frac_digits == 0) {
-        return None;
+        return Ok(None);
     }
 
     if frac_digits > 0 || has_exp {
-        s.parse::<f64>().ok().map(Sexp::Float)
+        Ok(s.parse::<f64>().ok().map(Sexp::Float))
     } else if int_digits > 0 {
         // 整数。末尾の "." は10進を明示する記法として許すが値には関係しない。
+        // 符号を付けたまま変換するので、i64 の最小値も読める。
         let digits: String = chars[int_start..int_start + int_digits].iter().collect();
-        digits
-            .parse::<i64>()
-            .ok()
-            .map(|v| Sexp::Int(if negative { -v } else { v }))
+        let signed = if negative {
+            format!("-{digits}")
+        } else {
+            digits
+        };
+        match signed.parse::<i64>() {
+            Ok(v) => Ok(Some(Sexp::Int(v))),
+            Err(err) if is_overflow(&err) => Err(Invalid::new(InvalidReason::IntegerTooLarge, s)),
+            // 桁が 10 進の数字だけであることは上で確かめてあるので、ここには来ない。
+            Err(_) => Ok(None),
+        }
     } else {
-        None
+        Ok(None)
     }
+}
+
+/// 整数の変換の失敗が、値が i64 に収まらないことによるものか。
+fn is_overflow(err: &std::num::ParseIntError) -> bool {
+    matches!(
+        err.kind(),
+        std::num::IntErrorKind::PosOverflow | std::num::IntErrorKind::NegOverflow
+    )
 }
 
 /// C 風の基数リテラル `0x`/`0b`/`0o`（`ReaderConfig::c_radix` が有効なときだけ試す）。
@@ -460,11 +481,12 @@ fn radix_integer(sign: Option<char>, digits: &str, radix: u32) -> Result<Sexp, I
     };
     i64::from_str_radix(&signed, radix)
         .map(Sexp::Int)
-        .map_err(|err| match err.kind() {
-            std::num::IntErrorKind::PosOverflow | std::num::IntErrorKind::NegOverflow => {
+        .map_err(|err| {
+            if is_overflow(&err) {
                 Invalid::new(InvalidReason::IntegerTooLarge, signed.clone())
+            } else {
+                Invalid::new(InvalidReason::InvalidDigit, signed.clone())
             }
-            _ => Invalid::new(InvalidReason::InvalidDigit, signed.clone()),
         })
 }
 

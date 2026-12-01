@@ -346,6 +346,28 @@ mod tests {
                 "integer-too-large",
                 Some("FFFFFFFFFFFFFFFFFFFF"),
             ),
+            // 10 進の整数も、i64 に収まらなければシンボルにせず誤りにする。
+            // :text はトークンとして書かれたとおりの文字列。
+            (
+                "99999999999999999999",
+                "integer-too-large",
+                Some("99999999999999999999"),
+            ),
+            (
+                "+99999999999999999999",
+                "integer-too-large",
+                Some("+99999999999999999999"),
+            ),
+            (
+                "99999999999999999999.",
+                "integer-too-large",
+                Some("99999999999999999999."),
+            ),
+            (
+                "-9223372036854775809",
+                "integer-too-large",
+                Some("-9223372036854775809"),
+            ),
             ("..", "dots-only", Some("..")),
             ("a:b:c", "invalid-colons", Some("a:b:c")),
             ("::foo", "empty-package-name", Some("::foo")),
@@ -374,6 +396,28 @@ mod tests {
         assert_eq!(read("#16r-8000000000000000"), Ok(Sexp::Int(i64::MIN)));
         assert_eq!(read("#x7FFFFFFFFFFFFFFF"), Ok(Sexp::Int(i64::MAX)));
         assert_eq!(read("#x+FF"), Ok(Sexp::Int(255)));
+    }
+
+    #[test]
+    fn decimal_integer_reads_the_i64_limits() {
+        // 符号を付けたまま変換するので、i64 の最小値も読める。
+        assert_eq!(read("-9223372036854775808"), Ok(Sexp::Int(i64::MIN)));
+        assert_eq!(read("9223372036854775807"), Ok(Sexp::Int(i64::MAX)));
+        assert_eq!(read("9223372036854775807."), Ok(Sexp::Int(i64::MAX)));
+    }
+
+    #[test]
+    fn tokens_that_are_not_numbers_stay_symbols() {
+        // 数の構文に合わないトークンは、今までどおりシンボル。
+        for (src, name) in [
+            ("1+", "1+"),
+            ("+", "+"),
+            ("-", "-"),
+            ("1e", "1E"),
+            ("\\99999999999999999999", "99999999999999999999"),
+        ] {
+            assert_eq!(read(src), Ok(Sexp::Symbol(name.to_string())), "{src}");
+        }
     }
 
     #[test]

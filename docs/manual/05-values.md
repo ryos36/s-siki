@@ -22,7 +22,8 @@ cbcl> :foo
 ## 数
 
 整数は 64 ビット。桁あふれると `ARITHMETIC-ERROR` になる（bignum が無いため、大きい数の計算は
-できない）。
+できない）。64 ビットに収まらない整数を書くと、reader のエラー（`:reason :integer-too-large`）になる
+（[14. 構文エラーの読み方](14-reader-errors.md)）。
 
 ```
 cbcl> (+ 1 2)
