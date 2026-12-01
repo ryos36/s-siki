@@ -2,7 +2,7 @@
 
 Rust で作る Common Lisp 風の small lisp。S式ライブラリ＋評価器中核＋ lisp 本体の 3 crate 構成。
 
-**進捗・やるべきこと・懸念は [TODO.md](TODO.md) に集約**（セッション再開時はまず TODO.md を読む）。
+**やるべきこと・決めること・懸念は [TODO.md](TODO.md) に集約**（セッション再開時はまず TODO.md を読む）。
 この CLAUDE.md は変わりにくい概要・コマンド・設計ルールを置く。
 
 ## 構成

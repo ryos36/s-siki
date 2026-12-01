@@ -2,25 +2,9 @@
 
 最終更新: 2026-12-01
 
-セッションをまたいで再開できるよう、進捗・todo・懸念を記録する生きたドキュメント。
+セッションをまたいで再開できるよう、やるべきこと・決めること・懸念を記録する。
+機能の現状は [README.md](README.md)、[docs/manual/](docs/manual/README.md)、[docs/reference/](docs/reference/) に書いてある。
 概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
-
-## 達成済み
-
-- **reader・printer・エラーの S式**（chiba-s-siki）: 仕様は CLAUDE.md の「仕様・設計」に書いてある。read の後に print し、その結果を再び read する往復一致を確認している。
-- **REPL**: `cbcl`。プロンプト `cbcl> `、`(quit)` / EOF で終了。read → `Sexp` から `Value` への変換 → eval → print。閉じていない括弧などで1行に収まらない入力は、閉じるまで次の行を読み足す（reader のエラーが `:found nil` のときだけ）。
-- **ファイル実行**: `cbcl ファイルパス` でファイル中の全フォームを順に評価する（`read_all` を使う）。
-- **eval（評価器）**: `chiba-lisp-core`（値・ヒープ・GC・シンボル・パッケージ・環境・制御の型）＋ `chiba-lisp`（特殊形式・組み込み関数・橋渡し）の2層構成。PAIP の25個の特殊形式が揃った: `quote` `function` `setq` `if` `block` `return-from` `tagbody` `go` `catch` `throw` `let` `let*` `symbol-macrolet` `flet` `labels` `macrolet` `multiple-value-call` `multiple-value-prog1` `progn` `progv` `unwind-protect` `locally` `the` `load-time-value` `eval-when`。加えて `defun`/`defmacro`（再帰・マクロ展開）、`handler-bind`/`handler-case`（コンディション処理。`restart-case` は未対応）、演算子位置の `(lambda ...)` 即時呼び出しに対応。
-  - ラムダリストは `&optional`（デフォルト値・supplied-p）/`&rest`/`&key`（未知キーワード拒否）まで対応。
-  - `flet`/`labels`/`macrolet` はレキシカルな関数の名前空間（`Env.functions`）を使う。`symbol-macrolet` は変数と同じ環境チェーンを1段ずつ揃って辿るので、内側の `let` が外側のシンボルマクロを正しく隠す。
-  - 非局所脱出は `Vm::exits` で動的な有効性を判定する（block/tagbody を抜けた後にクロージャ越しに参照すると control-error）。special_op は立っているが実体が未登録の特殊形式を書くと、panic ではなく PROGRAM-ERROR がシグナルされる。
-  - 逆引用符: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開する。`,@` の展開には組み込み関数 `append`（2引数版のみ）を使う。
-  - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
-- **GC**: mark-sweep。cons・object・env の3アリーナは mark 済みでない `Live` セルを sweep で解放し、再利用リストに積む。symbol は intern 済みなら常に生存扱いという簡略化があるため sweep の対象外（gensym した uninterned シンボルだけが理論上の対象だが見送っている）。`gc-stress` フィーチャで全安全点に全 GC を強制できる。
-- **テスト**: `cargo test --workspace` で 276 件（doc テストを除く。chiba-s-siki 54・chiba-lisp-core 98・chiba-lisp 124。chiba-lisp の内訳は単体 103、説明書検証用 `tests/manual_examples.rs` 10、逆引用符の挙動の記録 `tests/backquote_behavior.rs` 7、演算子のシンボルの一致 `tests/operator_symbol_match.rs` 4）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
-- **crate 間の関係の見直し**（2026-12-01、main に取り込み済み。経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md)）: chiba-lisp-core が chiba-s-siki に依存し、`Sexp` と `Value` の相互変換（`src/sexp.rs`。`Value` から `Sexp` は今はアトムだけ）を持つ。`defun`/`defmacro`/`handler-bind`/`handler-case` は chiba-lisp が COMMON-LISP のシンボルで注入する（`src/operators.rs`）。値の表記の規則は chiba-s-siki の `print` に一本化し、`#:FOO`、`COMMON-LISP::ZZZ` のように表示する（`NIL` は除く）。空白文字は CLHS 22.1.3.2 どおり `#\ `、NUL 文字は SBCL と同じ `#\Nul` と表示する。
-- **reader の設定と方針の整理**（2026-12-01）: `ReaderConfig::tools()` を「`ansi()` と 3 点だけが違う設定、恒久的に残す」と定義し直し、0.2.0 との違いを rustdoc に書いた。CLHS が処理系に委ねる箇所の reader・printer は SBCL に合わせる方針と、大文字・小文字の既定（`:upcase`）を決めた（CLAUDE.md の「仕様・設計」）。
-- **配布**: 3 crate を crates.io に公開済み（2026-08-07）。chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`。
 
 ## やるべきこと（優先順位）
 
@@ -52,6 +36,7 @@
    - chiba-s-siki: 0.5.0。`print` の出力が変わった（空白文字と NUL 文字）。0.4.0 にしたときと同じ基準（出力が変わる変更を含むなら 2 番目の数字を上げる。`d6e9052`）を当てる。あわせて `#\Nul` を読む、`tools()` の説明を書き直した。
    - chiba-lisp-core: 0.0.2。API が変わった（`sexp` モジュール、`SpecialTable` のシンボルでの登録など）。
    - chiba-lisp: 0.2.0。出力と評価の挙動が変わった（「懸念・注意」の公開済みの版との違い）。
+   - 3 crate 共通: ソースのコメントと CLAUDE.md で、`#\` の構文の根拠の CLHS の節番号を 2.4.8.5 から 2.4.8.1 に直した（2.4.8.5 は `#:` の節）。公開済みの版には誤った番号が残っている。挙動には関係しない。
    - 依存の追従: chiba-lisp-core → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-lisp-core を `"=0.0.1"` から `"=0.0.2"` に。
 
 ### C. その後（必要になった順に。項目の間の関係は次のとおり）
@@ -103,14 +88,12 @@
 
 運用上の懸念（2026-12-01）:
 
-- **TODO.md の「達成済み」の節**: 「TODO.md には TODO だけを書く」という規則と合っていない。置き場所（README、docs/ など）を決めて移すかどうかは未決。
 - **2026-12-01 の CLHS の照合で読んだ本文の範囲**: 本文は、ページを取得するエージェントが返した要約と短い抜粋で読んだ（利用条件の扱いから、ページ全体の原文は返らなかった）。コメントに書いた規定の内容は、この要約と抜粋に基づいている。原文の全体で読み直してはいない。
 
 注意:
 
-- **公開済みの版とリポジトリの最新の違い**: 公開済みの各版の中では、説明書と挙動は一致している。食い違うのは、crates.io の説明を読んだ人がリポジトリの最新を使う場合（またはその逆）。次の公開を急ぐ理由にはならない。違いは次のとおり。
+- **公開済みの版とリポジトリの最新の違い**: 公開済みの版は chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0（2026-08-07 に公開。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`）。公開済みの各版の中では、説明書と挙動は一致している。食い違うのは、crates.io の説明を読んだ人がリポジトリの最新を使う場合（またはその逆）。次の公開を急ぐ理由にはならない。違いは次のとおり。
   - chiba-lisp 0.1.0 との違い: uninterned シンボルを `#:FOO` と表示する。パッケージ修飾を付けて表示する（`COMMON-LISP::ZZZ`）。NUL 文字を `#\Nul` と表示する（0.1.0 は名前を付けずに文字そのものを出す）。`defun`、`defmacro`、`handler-bind`、`handler-case` の 4 つを keyword（`(:defun ...)`）や uninterned シンボル（`(#:defun ...)`）で書くと、どれも `UNDEFINED-FUNCTION` になる（0.1.0 は名前だけを比べるので動く）。
-  - 3 crate の公開済みの版に共通: ソースのコメントと CLAUDE.md で、`#\` の構文の根拠を CLHS 2.4.8.5 としている（正しくは 2.4.8.1。2.4.8.5 は `#:` の節）。リポジトリの最新では直した。挙動には関係しない。
   - chiba-s-siki 0.4.0 との違い: 空白文字を `#\ ` と印字する（0.4.0 は `#\Space`）。NUL 文字を `#\Nul` と印字する（0.4.0 は `#\Null`）。`#\Nul` を読める（`#\Null` も引き続き読めるので、読む側の互換性は保たれている）。
 
 既知の制限:
