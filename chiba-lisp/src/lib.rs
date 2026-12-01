@@ -85,22 +85,29 @@ pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
     Ok(())
 }
 
-/// reader のエラー S式が「入力の途中で尽きた（EOF）」ことを示しているか。
-/// `(:error :span ... :line ... :col ... :found nil :expected ...)` の
-/// `:found` が `nil` なら、閉じ括弧などを待っている途中とみなし、続きの
-/// 行を読み足す（複数行入力）。複数エラーが並んだタグなしリストは対象外
-/// （その場でエラーとして表示する）。
+/// reader のエラー S式が「入力の途中で尽きた」ことだけを示しているか。
+/// エラーが `(:error :kind :end-of-input ...)` の 1 件だけなら、閉じ括弧などを
+/// 待っている途中とみなし、続きの行を読み足す（複数行入力）。
+///
+/// 複数のエラーが並んだタグなしリストは、`:end-of-input` を含んでいても
+/// 対象外にする（その場でエラーとして表示する）。並ぶ他のエラー
+/// （`:invalid` や `:unexpected-char`）は読み終えた部分の誤りで、続きを
+/// 入力しても直らないので、読み足すと直らない誤りを抱えたまま次の行を
+/// 待つことになる。
 fn is_incomplete_input(err: &Sexp) -> bool {
     let Sexp::List(items) = err else {
         return false;
     };
-    let Some(found_pos) = items
+    if items.first() != Some(&Sexp::Keyword("error".to_string())) {
+        return false;
+    }
+    let Some(kind_pos) = items
         .iter()
-        .position(|v| *v == Sexp::Keyword("found".to_string()))
+        .position(|v| *v == Sexp::Keyword("kind".to_string()))
     else {
         return false;
     };
-    items.get(found_pos + 1) == Some(&Sexp::Nil)
+    items.get(kind_pos + 1) == Some(&Sexp::Keyword("end-of-input".to_string()))
 }
 
 /// ファイルを読み込み、中の全フォームを順に評価する（バッチ実行）。
@@ -532,6 +539,44 @@ mod tests {
         let out = run("#t\n(+ 1 2)\n");
         assert!(out.contains(":error"), "出力: {out:?}");
         assert!(out.contains("3"), "続く行は普通に評価されるはず: {out:?}");
+    }
+
+    #[test]
+    fn invalid_token_is_reported_immediately() {
+        // 読んだ後の検査の誤り（:invalid）は、続きを入力しても直らないので、
+        // 次の行を待たずにその場で表示する。以前は :found nil になって
+        // 入力の途中とみなされ、次の行が飲み込まれていた。
+        for bad in [":", "(. b)", "foo::", "#\\Del"] {
+            let out = run(&format!("{bad}\n(+ 1 2)\n"));
+            assert!(out.contains(":kind :invalid"), "{bad}: 出力: {out:?}");
+            assert!(
+                out.contains("> 3\n"),
+                "{bad}: 続く行は評価されるはず: {out:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_inside_unclosed_form_is_reported_after_closing() {
+        // (#\Del の時点では、検査の誤りはリストの読み直しで消え、
+        // :end-of-input だけが残るので、次の行を読み足す。閉じると :invalid が出る。
+        let out = run("(#\\Del\n)\n");
+        assert!(
+            out.contains(":reason :unknown-character-name"),
+            "出力: {out:?}"
+        );
+    }
+
+    #[test]
+    fn invalid_followed_by_unclosed_form_is_reported_immediately() {
+        // 検査の誤りと、閉じていない形が 1 行に並ぶと、エラーは複数になる。
+        // :end-of-input を含んでいても、その場で表示する。
+        let out = run("#\\Del (\n(+ 1 2)\n");
+        assert!(
+            out.contains(":reason :unknown-character-name"),
+            "出力: {out:?}"
+        );
+        assert!(out.contains("> 3\n"), "続く行は評価されるはず: {out:?}");
     }
 
     #[test]

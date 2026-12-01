@@ -3,22 +3,32 @@
 pub mod ast;
 pub mod config;
 pub mod printer;
-pub mod reader;
+// chumsky のパーサを公開 API に出さないため、reader は非公開にする。
+mod reader;
 
 use crate::ast::Sexp;
 pub use crate::config::{ReaderConfig, ReadtableCase};
+use crate::reader::ReadError;
 use chumsky::Parser;
-use chumsky::error::Rich;
+use chumsky::error::RichReason;
 
 /// 文字列を 1 つの S式に読む（[`ReaderConfig::ansi`]）。
 ///
-/// 成功すれば `Ok(Sexp)`、失敗すれば**エラーも S式**で返す:
+/// 成功すれば `Ok(Sexp)`、失敗すれば**エラーも S式**で返す。エラーの種類は
+/// `:kind` で示し、種類ごとに持つ項目が違う:
 /// ```text
-/// (:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))
+/// (:error :kind :end-of-input    :span (開始 終了) :line 行 :col 列 :expected ("候補" ...))
+/// (:error :kind :unexpected-char :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))
+/// (:error :kind :invalid         :span (開始 終了) :line 行 :col 列 :reason :種類 :text "対象")
 /// ```
+/// - `:end-of-input`: 入力が途中で尽きた（閉じ括弧を待っているなど）。続きの入力があれば読めるかもしれない
+/// - `:unexpected-char`: そこで許されない文字があった
+/// - `:invalid`: 構文としては読めたが、その後の検査で誤りと分かった（未知の文字名など）。
+///   `:reason` は誤りの種類を表す keyword（`:unknown-character-name` など）。`:text` は
+///   誤りの対象の文字列で、対象が無い誤り（`:lone-dot`、`:dotted-without-car`）では省く
+///
 /// `:line`/`:col` は 1 始まり、`:span` の開始位置（文字単位）から数える。
-/// `:found` は入力末尾（EOF）のとき `nil`。複数エラーはタグなしでそのまま並べたリスト
-/// `((:error ...) (:error ...) ...)` になる。
+/// 複数エラーはタグなしでそのまま並べたリスト `((:error ...) (:error ...) ...)` になる。
 /// chumsky は公開シグネチャに出さない。
 pub fn read(src: &str) -> Result<Sexp, Sexp> {
     read_with(src, ReaderConfig::ansi())
@@ -44,7 +54,7 @@ pub fn read_all(src: &str, cfg: ReaderConfig) -> Result<Vec<Sexp>, Sexp> {
 
 /// パースエラー列を S式にまとめる。1 件なら `(:error ...)`、複数ならタグなしで
 /// `((:error ...) (:error ...) ...)`。
-fn errors_to_sexp(src: &str, errs: &[Rich<'_, char>]) -> Sexp {
+fn errors_to_sexp(src: &str, errs: &[ReadError<'_>]) -> Sexp {
     let mut forms: Vec<Sexp> = errs.iter().map(|e| error_to_sexp(src, e)).collect();
     if forms.len() == 1 {
         forms.pop().unwrap()
@@ -53,34 +63,58 @@ fn errors_to_sexp(src: &str, errs: &[Rich<'_, char>]) -> Sexp {
     }
 }
 
-/// 1 件のパースエラーを構造化 S式にする。
-fn error_to_sexp(src: &str, e: &Rich<'_, char>) -> Sexp {
+/// 1 件のパースエラーを構造化 S式にする。種類（`:kind`）は chumsky の
+/// エラーの内容から決める: 期待した文字が無く入力が尽きた → `:end-of-input`、
+/// 期待しない文字があった → `:unexpected-char`、reader の検査の誤り → `:invalid`。
+fn error_to_sexp(src: &str, e: &ReadError<'_>) -> Sexp {
     let span = e.span();
     let (line, col) = line_col(src, span.start);
-    let found = match e.found() {
-        Some(c) => Sexp::Str(c.to_string()),
-        None => Sexp::Nil,
+    let kw = |s: &str| Sexp::Keyword(s.to_string());
+    let expected = || -> Sexp {
+        Sexp::List(
+            e.expected()
+                .map(|p| Sexp::Str(strip_redundant_quotes(p.to_string())))
+                .collect(),
+        )
     };
-    let expected: Vec<Sexp> = e
-        .expected()
-        .map(|p| Sexp::Str(strip_redundant_quotes(p.to_string())))
-        .collect();
-    Sexp::List(vec![
-        Sexp::Keyword("error".to_string()),
-        Sexp::Keyword("span".to_string()),
+
+    let mut items = vec![kw("error"), kw("kind")];
+    let mut rest = Vec::new();
+    match e.reason() {
+        RichReason::ExpectedFound { found: None, .. } => {
+            items.push(kw("end-of-input"));
+            rest.extend([kw("expected"), expected()]);
+        }
+        RichReason::ExpectedFound { found: Some(c), .. } => {
+            items.push(kw("unexpected-char"));
+            rest.extend([
+                kw("found"),
+                Sexp::Str(c.to_string()),
+                kw("expected"),
+                expected(),
+            ]);
+        }
+        RichReason::Custom(invalid) => {
+            items.push(kw("invalid"));
+            rest.extend([kw("reason"), kw(invalid.reason.keyword())]);
+            if let Some(text) = &invalid.text {
+                rest.extend([kw("text"), Sexp::Str(text.clone())]);
+            }
+        }
+    }
+    items.extend([
+        kw("span"),
         Sexp::List(vec![
             Sexp::Int(span.start as i64),
             Sexp::Int(span.end as i64),
         ]),
-        Sexp::Keyword("line".to_string()),
+        kw("line"),
         Sexp::Int(line as i64),
-        Sexp::Keyword("col".to_string()),
+        kw("col"),
         Sexp::Int(col as i64),
-        Sexp::Keyword("found".to_string()),
-        found,
-        Sexp::Keyword("expected".to_string()),
-        Sexp::List(expected),
-    ])
+    ]);
+    items.extend(rest);
+    Sexp::List(items)
 }
 
 /// `pos`（`src` の先頭からの文字数オフセット）が何行目・何列目かを、
@@ -215,41 +249,165 @@ mod tests {
 
     // ---- エラーが構造化 S式であること ----
 
-    #[test]
-    fn error_is_structured_sexp() {
-        // #t はエラーになり、found は "t" になる
-        // (span・line・col の厳密な位置はトークン化方式の実装詳細なので
-        // ここでは見ない。1行目なので line は 1 だけ確認する)。
-        let err = read("#t").unwrap_err();
-        match &err {
-            Sexp::List(items) => {
-                assert_eq!(items[0], Sexp::Keyword("error".to_string()));
-                assert_eq!(items[1], Sexp::Keyword("span".to_string()));
-                assert!(matches!(&items[2], Sexp::List(v) if v.len() == 2));
-                assert_eq!(items[3], Sexp::Keyword("line".to_string()));
-                assert_eq!(items[4], Sexp::Int(1));
-                assert_eq!(items[5], Sexp::Keyword("col".to_string()));
-                assert!(matches!(&items[6], Sexp::Int(n) if *n >= 1));
-                assert_eq!(items[7], Sexp::Keyword("found".to_string()));
-                assert_eq!(items[8], Sexp::Str("t".to_string()));
-                assert_eq!(items[9], Sexp::Keyword("expected".to_string()));
-                assert!(matches!(&items[10], Sexp::List(v) if !v.is_empty()));
-            }
+    fn kw(s: &str) -> Sexp {
+        Sexp::Keyword(s.to_string())
+    }
+
+    /// 1 件のエラー `(:error :k1 v1 :k2 v2 ...)` の、keyword `key` の値。無ければ None。
+    fn get<'a>(err: &'a Sexp, key: &str) -> Option<&'a Sexp> {
+        let Sexp::List(items) = err else {
+            panic!("error は List であるべき: {err:?}")
+        };
+        assert_eq!(items[0], kw("error"), "1 件のエラーであるべき: {err:?}");
+        items[1..]
+            .chunks(2)
+            .find(|pair| pair[0] == kw(key))
+            .map(|pair| &pair[1])
+    }
+
+    /// エラーが持つ keyword の並び（値を除く）。
+    fn keys(err: &Sexp) -> Vec<Sexp> {
+        let Sexp::List(items) = err else {
+            panic!("error は List であるべき: {err:?}")
+        };
+        items[1..].chunks(2).map(|pair| pair[0].clone()).collect()
+    }
+
+    /// 複数のエラー（タグなしのリスト）を 1 件ずつに分ける。
+    fn errors(err: &Sexp) -> Vec<&Sexp> {
+        match err {
+            Sexp::List(items) if items.first() == Some(&kw("error")) => vec![err],
+            Sexp::List(items) => items.iter().collect(),
             other => panic!("error は List であるべき: {other:?}"),
         }
     }
 
     #[test]
-    fn error_found_is_nil_on_eof() {
-        // 末尾で閉じ括弧待ちのまま EOF: found は nil。
+    fn unexpected_char_error_has_found_and_expected() {
+        // #t はエラーになり、found は "t" になる
+        // (span・line・col の厳密な位置はトークン化方式の実装詳細なので
+        // ここでは見ない。1行目なので line は 1 だけ確認する)。
+        let err = read("#t").unwrap_err();
+        assert_eq!(
+            keys(&err),
+            ["kind", "span", "line", "col", "found", "expected"].map(kw)
+        );
+        assert_eq!(get(&err, "kind"), Some(&kw("unexpected-char")));
+        assert!(matches!(get(&err, "span"), Some(Sexp::List(v)) if v.len() == 2));
+        assert_eq!(get(&err, "line"), Some(&Sexp::Int(1)));
+        assert!(matches!(get(&err, "col"), Some(Sexp::Int(n)) if *n >= 1));
+        assert_eq!(get(&err, "found"), Some(&Sexp::Str("t".to_string())));
+        assert!(matches!(get(&err, "expected"), Some(Sexp::List(v)) if !v.is_empty()));
+    }
+
+    #[test]
+    fn end_of_input_error_has_expected_but_no_found() {
+        // 末尾で閉じ括弧待ちのまま入力が尽きた。:found は持たない。
         let err = read("(unclosed").unwrap_err();
-        match &err {
-            Sexp::List(items) => {
-                assert_eq!(items[7], Sexp::Keyword("found".to_string()));
-                assert_eq!(items[8], Sexp::Nil);
-            }
-            other => panic!("error は List であるべき: {other:?}"),
+        assert_eq!(
+            keys(&err),
+            ["kind", "span", "line", "col", "expected"].map(kw)
+        );
+        assert_eq!(get(&err, "kind"), Some(&kw("end-of-input")));
+    }
+
+    #[test]
+    fn invalid_error_has_reason_and_text() {
+        // 読んだ後の検査の誤り。:found と :expected は持たない。
+        for (src, reason, text) in [
+            ("#\\Del", "unknown-character-name", Some("Del")),
+            ("#40r1", "invalid-radix", Some("40")),
+            ("#2r12", "invalid-digit", Some("12")),
+            ("..", "dots-only", Some("..")),
+            ("a:b:c", "invalid-colons", Some("a:b:c")),
+            ("::foo", "empty-package-name", Some("::foo")),
+            (":", "empty-keyword", Some(":")),
+            ("foo::", "missing-symbol-name", Some("foo::")),
+            (".", "lone-dot", None),
+            ("(. b)", "dotted-without-car", None),
+        ] {
+            let err = read(src).unwrap_err();
+            assert_eq!(get(&err, "kind"), Some(&kw("invalid")), "{src}: {err:?}");
+            assert_eq!(get(&err, "reason"), Some(&kw(reason)), "{src}: {err:?}");
+            assert_eq!(
+                get(&err, "text"),
+                text.map(|t| Sexp::Str(t.to_string())).as_ref(),
+                "{src}: {err:?}"
+            );
+            assert_eq!(get(&err, "found"), None, "{src}: {err:?}");
+            assert_eq!(get(&err, "expected"), None, "{src}: {err:?}");
         }
+    }
+
+    #[test]
+    fn disabled_syntax_is_an_invalid_error() {
+        // tools() で無効にした構文は、:reason :disabled-syntax になる。
+        for (src, text) in [
+            ("#(1)", "#("),
+            ("#\\a", "#\\"),
+            ("`a", "`"),
+            (",a", ","),
+            (",@a", ",@"),
+        ] {
+            let err = read_with(src, ReaderConfig::tools()).unwrap_err();
+            assert_eq!(get(&err, "kind"), Some(&kw("invalid")), "{src}: {err:?}");
+            assert_eq!(
+                get(&err, "reason"),
+                Some(&kw("disabled-syntax")),
+                "{src}: {err:?}"
+            );
+            assert_eq!(
+                get(&err, "text"),
+                Some(&Sexp::Str(text.to_string())),
+                "{src}: {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_invalid_error_in_one_input_is_reported() {
+        let err = read("(#\\Del #\\Foo)").unwrap_err();
+        let texts: Vec<_> = errors(&err)
+            .into_iter()
+            .map(|e| get(e, "text").cloned())
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                Some(Sexp::Str("Del".to_string())),
+                Some(Sexp::Str("Foo".to_string()))
+            ]
+        );
+    }
+
+    #[test]
+    fn dotted_pair_still_reads_after_lone_dot_check() {
+        // 単独の "." を読むのに失敗することで、リストの要素の並びが終わり、
+        // dotted pair の "." として読み直される。
+        assert!(read("(a . b)").is_ok());
+        assert!(read("(a b . c)").is_ok());
+    }
+
+    #[test]
+    fn invalid_inside_unclosed_form_and_after_it() {
+        // 閉じていない形の中の検査の誤りは、リストの読み直しで消え、
+        // :end-of-input だけが残る（chumsky が選択肢を試し直すときに、
+        // 記録したエラーを消すため）。
+        for src in ["(#\\Del", "(a #\\Del"] {
+            let err = read(src).unwrap_err();
+            assert_eq!(
+                get(&err, "kind"),
+                Some(&kw("end-of-input")),
+                "{src}: {err:?}"
+            );
+        }
+        // 読み終えた形の検査の誤りの後に、閉じていない形が続くと、2 件が並ぶ。
+        let err = read_all("#\\Del (", ReaderConfig::ansi()).unwrap_err();
+        let kinds: Vec<_> = errors(&err)
+            .into_iter()
+            .map(|e| get(e, "kind").cloned())
+            .collect();
+        assert_eq!(kinds, [Some(kw("invalid")), Some(kw("end-of-input"))]);
     }
 
     #[test]
@@ -257,15 +415,8 @@ mod tests {
         // 1行目・2行目は空、3行目でエラー。col の厳密な位置はトークン化
         // 方式の実装詳細なので line だけ確認する。
         let err = read("\n\n #t").unwrap_err();
-        match &err {
-            Sexp::List(items) => {
-                assert_eq!(items[3], Sexp::Keyword("line".to_string()));
-                assert_eq!(items[4], Sexp::Int(3));
-                assert_eq!(items[5], Sexp::Keyword("col".to_string()));
-                assert!(matches!(&items[6], Sexp::Int(n) if *n >= 1));
-            }
-            other => panic!("error は List であるべき: {other:?}"),
-        }
+        assert_eq!(get(&err, "line"), Some(&Sexp::Int(3)));
+        assert!(matches!(get(&err, "col"), Some(Sexp::Int(n)) if *n >= 1));
     }
 
     #[test]
@@ -274,10 +425,7 @@ mod tests {
         // ことで、printer が二重引用符で囲んでも "'x'" のような二重
         // クォートにならない。
         let err = read("#t").unwrap_err();
-        let Sexp::List(items) = &err else {
-            panic!("error は List であるべき")
-        };
-        let Sexp::List(expected) = &items[10] else {
+        let Some(Sexp::List(expected)) = get(&err, "expected") else {
             panic!(":expected は List であるべき")
         };
         for e in expected {
@@ -295,6 +443,6 @@ mod tests {
     fn error_is_printable_as_sexp() {
         // エラーも S式なので printer で整形できる。
         let err = read("#t").unwrap_err();
-        assert!(print(&err).starts_with("(:error :span "));
+        assert!(print(&err).starts_with("(:error :kind :unexpected-char :span "));
     }
 }

@@ -22,6 +22,119 @@ use crate::ast::Sexp;
 use crate::config::{ReaderConfig, ReadtableCase};
 
 // ============================================================
+// 読んだ後の検査で見つけた誤り
+// ============================================================
+
+/// 構文としては読めたが、その後の検査で誤りと分かったときの種類。
+/// エラーの S式では `:reason` の keyword になる（[`InvalidReason::keyword`]）。
+/// 文言ではなく種類で表すのは、エラーの S式がプログラムの読むデータだから。
+/// 文言は表示する側が作る。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InvalidReason {
+    /// `#\` に続く名前が、知っている文字名でない。
+    UnknownCharacterName,
+    /// `#nr` の基数が 2〜36 でない。
+    InvalidRadix,
+    /// `#nr` の桁に、その基数で使えない文字がある。
+    InvalidDigit,
+    /// [`ReaderConfig`] で無効にした構文（ベクタ・文字・逆引用符）。
+    DisabledSyntax,
+    /// dotted pair の位置ではない単独の `.`。
+    LoneDot,
+    /// 2 個以上のドットだけから成るトークン。
+    DotsOnly,
+    /// パッケージ修飾子の `:` が離れて現れる、または 3 個以上続く。
+    InvalidColons,
+    /// パッケージ名が空の `::`（`::foo`）。
+    EmptyPackageName,
+    /// `:` だけのキーワード。
+    EmptyKeyword,
+    /// パッケージ修飾子の後にシンボル名が無い（`foo:`、`foo::`）。
+    MissingSymbolName,
+    /// car の無い dotted pair（`(. b)`）。
+    DottedWithoutCar,
+}
+
+impl InvalidReason {
+    /// エラーの S式の `:reason` に入れる keyword の名前（`:` を除く）。
+    pub(crate) fn keyword(self) -> &'static str {
+        match self {
+            InvalidReason::UnknownCharacterName => "unknown-character-name",
+            InvalidReason::InvalidRadix => "invalid-radix",
+            InvalidReason::InvalidDigit => "invalid-digit",
+            InvalidReason::DisabledSyntax => "disabled-syntax",
+            InvalidReason::LoneDot => "lone-dot",
+            InvalidReason::DotsOnly => "dots-only",
+            InvalidReason::InvalidColons => "invalid-colons",
+            InvalidReason::EmptyPackageName => "empty-package-name",
+            InvalidReason::EmptyKeyword => "empty-keyword",
+            InvalidReason::MissingSymbolName => "missing-symbol-name",
+            InvalidReason::DottedWithoutCar => "dotted-without-car",
+        }
+    }
+}
+
+/// 検査で見つけた誤り。`text` は誤りの対象の文字列で、エラーの S式の
+/// `:text` になる（対象が無い誤りでは `None`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Invalid {
+    pub(crate) reason: InvalidReason,
+    pub(crate) text: Option<String>,
+}
+
+impl Invalid {
+    fn new(reason: InvalidReason, text: impl Into<String>) -> Self {
+        Invalid {
+            reason,
+            text: Some(text.into()),
+        }
+    }
+
+    fn without_text(reason: InvalidReason) -> Self {
+        Invalid { reason, text: None }
+    }
+}
+
+/// chumsky の `Rich` を `Debug` で表示するために要る（テストの失敗表示など）。
+/// 文言は作らず、エラーの S式と同じ keyword と対象の文字列だけを出す。
+impl std::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.text {
+            Some(text) => write!(f, ":{} {text:?}", self.reason.keyword()),
+            None => write!(f, ":{}", self.reason.keyword()),
+        }
+    }
+}
+
+/// reader のエラー。chumsky の `Rich` の独自の内容（`Custom`）に [`Invalid`] を持つ。
+pub(crate) type ReadError<'a> = Rich<'a, char, SimpleSpan, Invalid>;
+
+/// reader のパーサが使う chumsky の付加情報（エラー型）。
+type Extra<'a> = extra::Err<ReadError<'a>>;
+
+/// 検査の結果を、chumsky の `validate` の中で値にする。誤りなら記録して、
+/// 仮の値 `Sexp::Nil` を返す。記録したエラーがあると `into_result` は `Err`
+/// だけを返すので、仮の値は外に出ない。
+///
+/// `try_map` で失敗させずに `validate` で記録するのは、`try_map` のエラーは
+/// 読み始めの位置に置かれ、選択肢の間で、より先の位置まで読んだ他の選択肢の
+/// エラーに負けて捨てられるため（例: `#\Del` の誤りが、`#x` などの選択肢が
+/// 2 文字目で失敗したエラーに置き換わる）。
+fn emit_invalid(
+    result: Result<Sexp, Invalid>,
+    span: SimpleSpan,
+    emitter: &mut chumsky::input::Emitter<ReadError<'_>>,
+) -> Sexp {
+    match result {
+        Ok(v) => v,
+        Err(invalid) => {
+            emitter.emit(Rich::custom(span, invalid));
+            Sexp::Nil
+        }
+    }
+}
+
+// ============================================================
 // トークン蓄積（CLHS 2.2 Reader Algorithm のうち、トークンを集める手順に相当）
 // ============================================================
 
@@ -59,9 +172,7 @@ fn is_token_start_char(c: char) -> bool {
 
 /// トークンの断片1つ（複数エスケープ `|...|` の中身・単一エスケープ `\x`・
 /// 普通の文字のいずれか）を読む。
-fn fragment<'a>(
-    first: bool,
-) -> impl Parser<'a, &'a str, Vec<TokenChar>, extra::Err<Rich<'a, char>>> + Clone {
+fn fragment<'a>(first: bool) -> impl Parser<'a, &'a str, Vec<TokenChar>, Extra<'a>> + Clone {
     let single_escape = just('\\').ignore_then(any()).map(|c| {
         vec![TokenChar {
             ch: c,
@@ -98,7 +209,7 @@ fn fragment<'a>(
 }
 
 /// 1つのトークンを読む。少なくとも1つの断片（空の `||` でもよい）が要る。
-fn token<'a>() -> impl Parser<'a, &'a str, Vec<TokenChar>, extra::Err<Rich<'a, char>>> + Clone {
+fn token<'a>() -> impl Parser<'a, &'a str, Vec<TokenChar>, Extra<'a>> + Clone {
     fragment(true)
         .then(fragment(false).repeated().collect::<Vec<Vec<TokenChar>>>())
         .map(|(first, rest)| {
@@ -116,21 +227,14 @@ fn token<'a>() -> impl Parser<'a, &'a str, Vec<TokenChar>, extra::Err<Rich<'a, c
 
 /// トークンの解釈。数か、パッケージ修飾シンボル/キーワードか、
 /// 普通のシンボルかを判定する。
-fn interpret_token(
-    raw: &[TokenChar],
-    cfg: ReaderConfig,
-    span: SimpleSpan,
-) -> Result<Sexp, Rich<'static, char>> {
-    // 単独の "." は consing dot 用の予約トークン。symbol にはしない
-    // (list 側の tail パーサに処理を譲る)。
-    if raw.len() == 1 && !raw[0].escaped && raw[0].ch == '.' {
-        return Err(Rich::custom(span, "単独の . は symbol ではない"));
-    }
+/// 単独の "." は呼び出し側（`token_atom`）で先に除いてある。
+/// 誤りのときは [`Invalid`] を返す。`source` はトークンの元の文字列で、`:text` に使う。
+fn interpret_token(raw: &[TokenChar], cfg: ReaderConfig, source: &str) -> Result<Sexp, Invalid> {
     // 2個以上のドットだけのトークンは無効。CLHS 2.3.3 The Consing Dot は、
     // エスケープを含まずドットだけから成るトークンを reader-error とし、例外は
     // dotted pair の記法がドットを許す位置にある単独の "." だけとしている。
     if raw.len() >= 2 && raw.iter().all(|tc| !tc.escaped && tc.ch == '.') {
-        return Err(Rich::custom(span, "ドットだけのトークンは無効"));
+        return Err(Invalid::new(InvalidReason::DotsOnly, source));
     }
 
     let has_escape = raw.iter().any(|tc| tc.escaped);
@@ -142,7 +246,7 @@ fn interpret_token(
         .map(|(i, _)| i)
         .collect();
     if !colon_positions.is_empty() {
-        return interpret_qualified(raw, &colon_positions, cfg, span);
+        return interpret_qualified(raw, &colon_positions, cfg, source);
     }
 
     if !has_escape {
@@ -171,14 +275,14 @@ fn interpret_qualified(
     raw: &[TokenChar],
     colon_positions: &[usize],
     cfg: ReaderConfig,
-    span: SimpleSpan,
-) -> Result<Sexp, Rich<'static, char>> {
+    source: &str,
+) -> Result<Sexp, Invalid> {
     let first = colon_positions[0];
     let last = *colon_positions.last().expect("colon_positions は空でない");
     let count = colon_positions.len();
     let contiguous = colon_positions.windows(2).all(|w| w[1] == w[0] + 1);
     if !contiguous || count > 2 {
-        return Err(Rich::custom(span, "コロンの並びが不正"));
+        return Err(Invalid::new(InvalidReason::InvalidColons, source));
     }
 
     let before = &raw[..first];
@@ -186,15 +290,15 @@ fn interpret_qualified(
 
     if before.is_empty() {
         if count != 1 {
-            return Err(Rich::custom(span, "パッケージ名が空の :: は無効"));
+            return Err(Invalid::new(InvalidReason::EmptyPackageName, source));
         }
         if after.is_empty() {
-            return Err(Rich::custom(span, "空の keyword は無効"));
+            return Err(Invalid::new(InvalidReason::EmptyKeyword, source));
         }
         return Ok(Sexp::Keyword(apply_case(after, cfg)));
     }
     if after.is_empty() {
-        return Err(Rich::custom(span, "コロンの後にシンボル名が無い"));
+        return Err(Invalid::new(InvalidReason::MissingSymbolName, source));
     }
     Ok(Sexp::Qualified {
         package: apply_case(before, cfg),
@@ -344,7 +448,7 @@ fn try_c_radix(s: &str) -> Option<Sexp> {
 
 /// `#\` に続く文字列を文字名として解釈する（複数文字のときだけ使う。
 /// 1文字だけならその文字をそのまま使うので、ここには来ない）。
-fn interpret_char_name(name: &str) -> Result<char, String> {
+fn interpret_char_name(name: &str) -> Result<char, Invalid> {
     match name.to_uppercase().as_str() {
         "SPACE" => Ok(' '),
         "NEWLINE" | "LINEFEED" => Ok('\n'),
@@ -361,7 +465,7 @@ fn interpret_char_name(name: &str) -> Result<char, String> {
         // Backspace、Return、Linefeed だけ）。SBCL 2.4.7 は
         // Nul と印字し、Nul と Null の両方を読むので、それに合わせる。
         "NUL" | "NULL" => Ok('\0'),
-        _ => Err(format!("未知の文字名: {name}")),
+        _ => Err(Invalid::new(InvalidReason::UnknownCharacterName, name)),
     }
 }
 
@@ -370,22 +474,22 @@ fn interpret_char_name(name: &str) -> Result<char, String> {
 // ============================================================
 
 /// 文字列を1つの S式として読むパーサ（[`ReaderConfig::ansi`]）。末尾まで消費する。
-pub fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>> {
+/// テストだけが使う（公開 API の [`crate::read`] は [`parser_with`] を使う）。
+#[cfg(test)]
+fn parser<'a>() -> impl Parser<'a, &'a str, Sexp, Extra<'a>> {
     parser_with(ReaderConfig::ansi())
 }
 
 /// 文字列を1つの S式として読むパーサ。設定を指定できる版。末尾まで消費する。
-pub fn parser_with<'a>(
-    cfg: ReaderConfig,
-) -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>> {
+pub(crate) fn parser_with<'a>(cfg: ReaderConfig) -> impl Parser<'a, &'a str, Sexp, Extra<'a>> {
     value_parser_with(cfg).then_ignore(end())
 }
 
 /// 複数フォームを順に読むパーサ（ファイル読み込み用）。空白・コメントで
 /// 区切られた0個以上のフォームを末尾まで読む。
-pub fn forms_parser_with<'a>(
+pub(crate) fn forms_parser_with<'a>(
     cfg: ReaderConfig,
-) -> impl Parser<'a, &'a str, Vec<Sexp>, extra::Err<Rich<'a, char>>> {
+) -> impl Parser<'a, &'a str, Vec<Sexp>, Extra<'a>> {
     value_parser_with(cfg)
         .repeated()
         .collect::<Vec<Sexp>>()
@@ -394,9 +498,7 @@ pub fn forms_parser_with<'a>(
 
 /// 値（1フォーム）を読むパーサそのもの。前後の空白・コメントも消費するが、
 /// 入力の終端は要求しない（`parser_with`/`forms_parser_with` が要求する）。
-fn value_parser_with<'a>(
-    cfg: ReaderConfig,
-) -> impl Parser<'a, &'a str, Sexp, extra::Err<Rich<'a, char>>> {
+fn value_parser_with<'a>(cfg: ReaderConfig) -> impl Parser<'a, &'a str, Sexp, Extra<'a>> {
     // 空白・`;` 行コメント・`#|...|#` ブロックコメント（入れ子可）を読み飛ばす padding。
     let block_comment = recursive(|block_comment| {
         just("#|")
@@ -459,16 +561,17 @@ fn value_parser_with<'a>(
                     .at_least(1)
                     .to_slice(),
             )
-            .try_map(
-                |((radix_str, sign), digits): ((&str, Option<char>), &str), span| {
+            .validate(
+                |((radix_str, sign), digits): ((&str, Option<char>), &str), e, emitter| {
                     let radix: u32 = radix_str.parse().unwrap();
-                    if !(2..=36).contains(&radix) {
-                        return Err(Rich::custom(span, format!("#nr の基数は 2〜36: {radix}")));
-                    }
-                    let v = i64::from_str_radix(digits, radix).map_err(|_| {
-                        Rich::custom(span, format!("#{radix}r の桁として不正: {digits:?}"))
-                    })?;
-                    Ok(Sexp::Int(if sign == Some('-') { -v } else { v }))
+                    let result = if !(2..=36).contains(&radix) {
+                        Err(Invalid::new(InvalidReason::InvalidRadix, radix_str))
+                    } else {
+                        i64::from_str_radix(digits, radix)
+                            .map(|v| Sexp::Int(if sign == Some('-') { -v } else { v }))
+                            .map_err(|_| Invalid::new(InvalidReason::InvalidDigit, digits))
+                    };
+                    emit_invalid(result, e.span(), emitter)
                 },
             );
 
@@ -491,11 +594,13 @@ fn value_parser_with<'a>(
                 just("#(").padded_by(pad.clone()),
                 just(')').padded_by(pad.clone()),
             )
-            .try_map(move |items, span| {
-                if !cfg.vectors {
-                    return Err(Rich::custom(span, "ベクタは無効化されています"));
-                }
-                Ok(Sexp::Vector(items))
+            .validate(move |items, e, emitter| {
+                let result = if cfg.vectors {
+                    Ok(Sexp::Vector(items))
+                } else {
+                    Err(Invalid::new(InvalidReason::DisabledSyntax, "#("))
+                };
+                emit_invalid(result, e.span(), emitter)
             });
 
         // --- #\ 文字。cfg.characters が無効なら常にエラー。
@@ -510,19 +615,18 @@ fn value_parser_with<'a>(
                     .repeated()
                     .collect::<String>(),
             )
-            .try_map(move |(first, rest), span| {
-                if !cfg.characters {
-                    return Err(Rich::custom(span, "文字リテラルは無効化されています"));
-                }
-                if rest.is_empty() {
-                    return Ok(Sexp::Char(first));
-                }
-                let mut name = String::new();
-                name.push(first);
-                name.push_str(&rest);
-                interpret_char_name(&name)
-                    .map(Sexp::Char)
-                    .map_err(|e| Rich::custom(span, e))
+            .validate(move |(first, rest), e, emitter| {
+                let result = if !cfg.characters {
+                    Err(Invalid::new(InvalidReason::DisabledSyntax, "#\\"))
+                } else if rest.is_empty() {
+                    Ok(Sexp::Char(first))
+                } else {
+                    let mut name = String::new();
+                    name.push(first);
+                    name.push_str(&rest);
+                    interpret_char_name(&name).map(Sexp::Char)
+                };
+                emit_invalid(result, e.span(), emitter)
             });
 
         let hash_dispatch = choice((
@@ -543,29 +647,37 @@ fn value_parser_with<'a>(
 
         // --- ` , ,@ 逆引用符。cfg.backquote が無効なら常にエラー。
         // 展開結果は ANSI で実装依存なので、構文をそのまま Sexp に残す。 ---
-        let backquote_sugar = just('`')
-            .ignore_then(value.clone())
-            .try_map(move |v, span| {
-                if !cfg.backquote {
-                    return Err(Rich::custom(span, "逆引用符は無効化されています"));
-                }
-                Ok(Sexp::Backquote(Box::new(v)))
-            });
-        let comma_at_sugar = just(",@")
-            .ignore_then(value.clone())
-            .try_map(move |v, span| {
-                if !cfg.backquote {
-                    return Err(Rich::custom(span, "逆引用符は無効化されています"));
-                }
-                Ok(Sexp::CommaAt(Box::new(v)))
-            });
+        let backquote_sugar =
+            just('`')
+                .ignore_then(value.clone())
+                .validate(move |v, e, emitter| {
+                    let result = if cfg.backquote {
+                        Ok(Sexp::Backquote(Box::new(v)))
+                    } else {
+                        Err(Invalid::new(InvalidReason::DisabledSyntax, "`"))
+                    };
+                    emit_invalid(result, e.span(), emitter)
+                });
+        let comma_at_sugar =
+            just(",@")
+                .ignore_then(value.clone())
+                .validate(move |v, e, emitter| {
+                    let result = if cfg.backquote {
+                        Ok(Sexp::CommaAt(Box::new(v)))
+                    } else {
+                        Err(Invalid::new(InvalidReason::DisabledSyntax, ",@"))
+                    };
+                    emit_invalid(result, e.span(), emitter)
+                });
         let comma_sugar = just(',')
             .ignore_then(value.clone())
-            .try_map(move |v, span| {
-                if !cfg.backquote {
-                    return Err(Rich::custom(span, "逆引用符は無効化されています"));
-                }
-                Ok(Sexp::Comma(Box::new(v)))
+            .validate(move |v, e, emitter| {
+                let result = if cfg.backquote {
+                    Ok(Sexp::Comma(Box::new(v)))
+                } else {
+                    Err(Invalid::new(InvalidReason::DisabledSyntax, ","))
+                };
+                emit_invalid(result, e.span(), emitter)
             });
 
         // --- 文字列 ---
@@ -584,7 +696,27 @@ fn value_parser_with<'a>(
             .map(Sexp::Str);
 
         // --- トークン（シンボル・数値・キーワード・パッケージ修飾シンボル）。 ---
-        let token_atom = token().try_map(move |raw, span| interpret_token(&raw, cfg, span));
+        // 単独の "." だけは try_map で失敗させる（validate で記録しない）。
+        // リストの要素を読む部分（下の items）は、"." を読むのに失敗することで
+        // 要素の並びを終え、続く tail で dotted pair の "." として読み直すため。
+        // 単独の "." を最上位に書いたときは、他の選択肢も同じ位置で失敗し、
+        // chumsky は同じ位置のエラーを合わせるときに独自の内容のエラーを
+        // 優先するので、このエラーは捨てられない。
+        let token_atom = token()
+            .try_map(|raw, span| {
+                if raw.len() == 1 && !raw[0].escaped && raw[0].ch == '.' {
+                    Err(Rich::custom(
+                        span,
+                        Invalid::without_text(InvalidReason::LoneDot),
+                    ))
+                } else {
+                    Ok(raw)
+                }
+            })
+            .validate(move |raw, e, emitter| {
+                let result = interpret_token(&raw, cfg, e.slice());
+                emit_invalid(result, e.span(), emitter)
+            });
 
         let atom = choice((
             hash_dispatch,
@@ -605,7 +737,9 @@ fn value_parser_with<'a>(
                 just('(').padded_by(pad.clone()),
                 just(')').padded_by(pad.clone()),
             )
-            .try_map(|(items, tail): (Vec<Sexp>, Option<Sexp>), span| make_list(items, tail, span));
+            .validate(|(items, tail): (Vec<Sexp>, Option<Sexp>), e, emitter| {
+                emit_invalid(make_list(items, tail), e.span(), emitter)
+            });
 
         choice((list, atom)).padded_by(pad)
     })
@@ -614,15 +748,11 @@ fn value_parser_with<'a>(
 /// dotted tail を正規化してリストを組み立てる。
 /// `(a . nil)` は `(a)` と、`(a . (b c))` は `(a b c)` と同一になる。
 /// `(. b)`（car が無いのに dot がある）はエラーにする。
-fn make_list(
-    items: Vec<Sexp>,
-    tail: Option<Sexp>,
-    span: SimpleSpan,
-) -> Result<Sexp, Rich<'static, char>> {
+fn make_list(items: Vec<Sexp>, tail: Option<Sexp>) -> Result<Sexp, Invalid> {
     match tail {
         None if items.is_empty() => Ok(Sexp::Nil),
         None => Ok(Sexp::List(items)),
-        Some(_) if items.is_empty() => Err(Rich::custom(span, "car の無い dotted pair は無効")),
+        Some(_) if items.is_empty() => Err(Invalid::without_text(InvalidReason::DottedWithoutCar)),
         Some(Sexp::Nil) => Ok(Sexp::List(items)),
         Some(Sexp::List(rest)) => {
             let mut v = items;
