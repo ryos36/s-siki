@@ -3,6 +3,7 @@
 最終更新: 2026-12-02
 
 セッションをまたいで再開できるよう、やるべきこと・決めること・懸念を記録する。過去の経緯は書かない（git の履歴と [docs/design/](docs/design/) にある）。
+push していないコミットは `git log --oneline origin/main..main` で確かめる（push するかどうかはユーザが決める）。
 機能の現状は [README.md](README.md)、[docs/manual/](docs/manual/README.md)、[docs/reference/](docs/reference/) に書いてある。
 概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
 
@@ -14,14 +15,13 @@
 
 ## 着手する順序（2026-12-02 時点。agent の提案なので、着手前に確認する）
 
-- 運用 17（push）→ 運用 1（2026-12-08 以降）
+- 運用 1（2026-12-08 以降）
 - 技術 3 → 技術 4 → 技術 5 → 運用 6（公開）
 - その後は「技術: その後」の項目を、必要になった順に
 
 ## 運用
 
 - **1. ローカルのブランチ `refactor/crate-boundary` を削除する（2026-12-08 ごろ）**: コミットはすべて main に入っている（`git merge-base --is-ancestor refactor/crate-boundary main` が成功する）。2026-12-01 に、1 週間ほど残してから削除すると決めた。削除は `git branch -d refactor/crate-boundary`（main に入っていないコミットがあれば拒否される）。
-- **17. main を push する**: origin/main より進んでいる。進んでいるコミットは `git log --oneline origin/main..main` で確かめられる。push するかどうかはユーザが決める。
 - **6. 次の公開（版を上げる）**: 技術 3 で出力がさらに変わるなら、3 の後にまとめて上げる。
    - chiba-s-siki: 0.5.0。0.4.0 にしたときと同じ基準（出力が変わる変更を含むなら 2 番目の数字を上げる。`d6e9052`）を当てる。変更点は「懸念・注意」の「公開済みの版との違い」。
    - chiba-lisp-core: 0.0.2。API が変わった（`sexp` モジュール、`SpecialTable` のシンボルでの登録など）。位置づけは内部用のまま（外部からの直接利用は想定しない）。
