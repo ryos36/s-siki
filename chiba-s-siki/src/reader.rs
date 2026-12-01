@@ -399,8 +399,15 @@ fn try_number(s: &str) -> Result<Option<Sexp>, Invalid> {
         frac_digits = i - frac_start;
     }
 
+    // 指数の記号。CLHS 2.3.2.2 Syntax of a Float は、e、s、f、d、l とその大文字を
+    // 指数の記号とし、e は既定の形式、s、f、d、l はそれぞれ short-float、
+    // single-float、double-float、long-float を表すと定めている。cbcl の浮動小数の
+    // 表現は倍精度 1 つだけで、どの記号でも倍精度として読む。CLHS の型
+    // SHORT-FLOAT, SINGLE-FLOAT, DOUBLE-FLOAT, LONG-FLOAT のページは、表現が 4 つより
+    // 少なくてよく、1 つだけなら 1 つの値が 4 つの型すべてに同時に属するとしている。
     let mut has_exp = false;
-    if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
+    let mut exp_marker: Option<usize> = None;
+    if i < chars.len() && "esfdlESFDL".contains(chars[i]) {
         let save = i;
         i += 1;
         if i < chars.len() && (chars[i] == '+' || chars[i] == '-') {
@@ -412,6 +419,7 @@ fn try_number(s: &str) -> Result<Option<Sexp>, Invalid> {
         }
         if i > exp_start {
             has_exp = true;
+            exp_marker = Some(save);
         } else {
             i = save;
         }
@@ -425,7 +433,17 @@ fn try_number(s: &str) -> Result<Option<Sexp>, Invalid> {
         // Rust の f64 の変換は、範囲外でも失敗せず無限大を返す。無限大のまま
         // 読むと `inf` と表示され、読み直すとシンボルになるので、SBCL 2.4.7 と
         // 同じく誤りにする。下に外れる場合（1e-999）は、SBCL 2.4.7 と同じく 0.0。
-        match s.parse::<f64>() {
+        // Rust の f64 の変換は指数の記号に e しか受け付けないので、記号を e に
+        // 置き換えてから変換する（誤りの :text には、書かれたとおりの s を入れる）。
+        let for_parse: String = match exp_marker {
+            Some(pos) => chars
+                .iter()
+                .enumerate()
+                .map(|(k, c)| if k == pos { 'e' } else { *c })
+                .collect(),
+            None => s.to_string(),
+        };
+        match for_parse.parse::<f64>() {
             Ok(v) if v.is_infinite() => Err(Invalid::new(InvalidReason::FloatTooLarge, s)),
             Ok(v) => Ok(Some(Sexp::Float(v))),
             Err(_) => Ok(None),

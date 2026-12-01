@@ -353,6 +353,9 @@ mod tests {
             ("1e999", "float-too-large", Some("1e999")),
             ("-1e999", "float-too-large", Some("-1e999")),
             ("1.5e400", "float-too-large", Some("1.5e400")),
+            // e 以外の指数の記号でも同じ。:text は書かれたとおり。
+            ("1d999", "float-too-large", Some("1d999")),
+            ("1f999", "float-too-large", Some("1f999")),
             // 10 進の整数も、i64 に収まらなければシンボルにせず誤りにする。
             // :text はトークンとして書かれたとおりの文字列。
             (
@@ -442,6 +445,33 @@ mod tests {
         // 下に外れる場合は、SBCL 2.4.7 と同じく 0.0。
         assert_eq!(read("1e-999"), Ok(Sexp::Float(0.0)));
         assert_eq!(read("1.7976931348623157e308"), Ok(Sexp::Float(f64::MAX)));
+    }
+
+    #[test]
+    fn every_exponent_marker_reads_as_double() {
+        // e、s、f、d、l とその大文字は、どれも指数の記号として読み、倍精度にする
+        // （cbcl の浮動小数の表現は倍精度 1 つ）。
+        for (src, same_as) in [
+            ("1d0", "1e0"),
+            ("1.5s0", "1.5e0"),
+            ("2f1", "2e1"),
+            ("1L2", "1e2"),
+            ("1.0D-3", "1.0e-3"),
+            ("-3S+2", "-3e+2"),
+        ] {
+            assert_eq!(read(src), read(same_as), "{src}");
+            assert!(matches!(read(src), Ok(Sexp::Float(_))), "{src}");
+        }
+        assert_eq!(read("1d0"), Ok(Sexp::Float(1.0)));
+        assert_eq!(read("2f1"), Ok(Sexp::Float(20.0)));
+    }
+
+    #[test]
+    fn exponent_marker_without_digits_stays_symbol() {
+        // 指数の数字が無ければ、指数として扱わず、今までどおりシンボル。
+        for (src, name) in [("1d", "1D"), ("1f", "1F"), ("d5", "D5"), ("1x2", "1X2")] {
+            assert_eq!(read(src), Ok(Sexp::Symbol(name.to_string())), "{src}");
+        }
     }
 
     #[test]
