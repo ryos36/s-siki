@@ -47,6 +47,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - テスト: ルートで `cargo test --workspace`
 - REPL 起動: ルートで `cargo run -p chiba-lisp` を実行するとプロンプト `cbcl> ` が出る。`(quit)` か Ctrl-D で終了
 - 公開 API: `chiba_s_siki::read(&str) -> Result<Sexp, Sexp>` / `print(&Sexp) -> String`
+- 他の Common Lisp 処理系との比較: SBCL は Roswell 経由で使える（`ros run -e '(print (read-from-string ":0.1"))' -q`、2026-12-01 時点で SBCL 2.4.7）。CLISP（`clisp`）も入っている。大文字・小文字などは SBCL にならう方針なので、挙動を決めるときは SBCL で確かめる
 
 ## 仕様・設計（編集時に守ること）
 
