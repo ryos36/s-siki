@@ -56,7 +56,7 @@
 
 経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md) を参照。
 
-- **大文字・小文字の扱い**: `readtable-case`、`*print-case*`、既定のモード、`nil` の綴りは、すべて SBCL にならう方針。実装は先送り。
+- **大文字・小文字の扱い**: `readtable-case`、`*print-case*`、`nil` の綴りは、すべて SBCL にならう方針。既定は SBCL と同じ `:upcase`（2026-12-01 に決定。CLAUDE.md の「仕様・設計」）。区別するモードは設定で選べるようにする。実装は先送り。
   - 関連する現状: chiba-s-siki は `(car nil)` を `(CAR nil)` と印字する（reader は大文字に変換するが、`Sexp::Nil` の綴りは `nil` に固定）。cbcl は `NIL` を chiba-lisp 側で出している。
   - 設定を入れるときは、「`readtable-case` と `*print-case*` が `:upcase`」という前提で書いた printer のテストの期待値を見直す。
 - **シンボルのエスケープ表示**: `|...|` と `\` によるエスケープを、chiba-s-siki の `print` も cbcl も出さない。`|foo|` と読んだシンボルが `foo` と表示され、読み直すと `FOO` になる（CLHS 22.1.3.3 との食い違い）。`print` に大文字・小文字の設定を渡す必要があるので、大文字・小文字の扱いと一緒に行う。
@@ -85,7 +85,7 @@
 
 既知の制限:
 
-- NUL 文字（コード 0）を chiba-s-siki は `#\Null` と印字する。SBCL 2.4.7 は `#\Nul`（CLISP 2.49.93 は `#\Null`）。CLHS 13.1.7 の標準・半標準の名前には無い文字。
+- NUL 文字（コード 0）を chiba-s-siki は `#\Null` と印字する。SBCL 2.4.7 は `#\Nul`（CLISP 2.49.93 は `#\Null`）。CLHS 13.1.7 の標準・半標準の名前には無い文字なので、CLAUDE.md の「SBCL に合わせる」方針の対象で、`#\Nul` に直すことになる（未対応）。
 - REPL は入力の行の前後の空白を取り除いてから読むので、行の最後が `#\ `（空白文字）の入力は `#\` で途切れたと見なされ、次の行を待ってしまう（`(list #\  1)` のようにリストの中なら読める）。
 - ネストしたバッククォート（`` ``x``` のような二重の逆引用符）は、内側の `,`/`,@` がどちらのバッククォートに属するかを深さで区別する必要があり未対応（エラーになる）。
 - `&aux`・`&key` の明示的キーワード指定 `((:kw var) ...)` は未対応（エラーになる）。

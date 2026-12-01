@@ -44,6 +44,7 @@ crate の関係は 3 つあり、それぞれに崩れがあった。
 6. `defun`、`defmacro`、`handler-bind`、`handler-case` を chiba-lisp に移す。注入の表を、シンボルを鍵にした登録もできるように広げる。
    - 演算子の位置の `lambda`（`((lambda (x) x) 1)`）は評価の規則（CLHS 3.1.2.1.2.4）なので、chiba-lisp-core に残す。
 7. 大文字・小文字の扱い（`readtable-case`、`*print-case*`、既定のモード、`nil` の綴り、シンボルのエスケープ表示）は、すべて SBCL にならう。実装は先送りする。
+   - 追記（同日）: 既定は SBCL と同じ `:upcase` と決めた。あわせて、CLHS が処理系ごとに違ってよいとしている箇所の reader と printer は SBCL に合わせる、という方針を作った（CLAUDE.md の「仕様・設計」）。
 8. 出力の変更と crate の関係の変更は、別のコミットにする。
    - 理由: 出力が変わった原因を後から分けられるようにする。
 
