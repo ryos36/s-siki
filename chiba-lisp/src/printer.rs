@@ -1,34 +1,25 @@
 //! `Value` を Common Lisp 風の文字列に整形する。
 //!
-//! chiba-s-siki の printer（`Sexp` 用）と役割は同じだが、`Value` はシンボル名
-//! や cons の中身を得るのに `Vm`（ヒープ）が要るので、そちらとは独立に持つ。
+//! リストは cons をたどってここで組み立てる。リストの中に、関数オブジェクトの
+//! ような `Sexp` にできない値が入りうるため、値全体を先に `Sexp` にする形には
+//! しない。アトムの表記の規則は chiba-s-siki の `print` に任せる
+//! （`chiba_lisp_core::sexp::value_to_sexp` で `Sexp` にしてから印字する）。
+//!
+//! 例外として、`NIL` は `NIL` とここで出す（chiba-s-siki の `print` は `nil` と
+//! 出すため。大文字・小文字の扱いは TODO.md の「先送りしたもの」）。
 
 use chiba_lisp_core::object::Object;
-use chiba_lisp_core::package::PackageId;
+use chiba_lisp_core::sexp::value_to_sexp;
 use chiba_lisp_core::value::Value;
 use chiba_lisp_core::vm::Vm;
 
 pub fn print(vm: &Vm, v: Value) -> String {
+    if v.is_nil() {
+        return "NIL".to_string();
+    }
     match v {
-        Value::Symbol(s) => {
-            if v.is_nil() {
-                return "NIL".to_string();
-            }
-            let cell = vm.heap.symbol(s);
-            let name: String = cell.name.iter().collect();
-            if cell.package == Some(PackageId::KEYWORD) {
-                format!(":{name}")
-            } else {
-                name
-            }
-        }
-        Value::Fixnum(n) => n.to_string(),
-        // `{:?}` は f64 を必ず小数点つき（例: 1.0）で出す。
-        Value::Float(f) => format!("{f:?}"),
-        Value::Char(c) => format!("#\\{c}"),
         Value::Cons(_) => print_list(vm, v),
         Value::Object(oid) => match vm.heap.object(oid) {
-            Object::Str(s) => quote_string(&s.chars.iter().collect::<String>()),
             Object::Function(f) => match f.name {
                 Some(n) => format!(
                     "#<FUNCTION {}>",
@@ -36,8 +27,20 @@ pub fn print(vm: &Vm, v: Value) -> String {
                 ),
                 None => "#<FUNCTION (anonymous)>".to_string(),
             },
+            Object::Str(_) => print_atom(vm, v),
         },
         Value::Marker(_) => "#<UNBOUND>".to_string(),
+        _ => print_atom(vm, v),
+    }
+}
+
+/// アトムを chiba-s-siki の `print` で印字する。
+fn print_atom(vm: &Vm, v: Value) -> String {
+    match value_to_sexp(vm, v) {
+        Ok(sexp) => chiba_s_siki::print(&sexp),
+        // value_to_sexp がエラーにする値（cons・関数・Marker）は print で先に
+        // 扱っているので、ここには来ない。
+        Err(msg) => format!("#<{msg}>"),
     }
 }
 
@@ -63,25 +66,10 @@ fn print_list(vm: &Vm, v: Value) -> String {
     format!("({})", parts.join(" "))
 }
 
-fn quote_string(v: &str) -> String {
-    let mut s = String::from("\"");
-    for c in v.chars() {
-        match c {
-            '\\' => s.push_str("\\\\"),
-            '"' => s.push_str("\\\""),
-            '\n' => s.push_str("\\n"),
-            '\t' => s.push_str("\\t"),
-            '\r' => s.push_str("\\r"),
-            _ => s.push(c),
-        }
-    }
-    s.push('"');
-    s
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chiba_lisp_core::package::PackageId;
 
     fn vm() -> Vm {
         chiba_lisp_core::boot::make_vm()
@@ -121,5 +109,109 @@ mod tests {
             },
         ));
         assert_eq!(print(&vm, s), "\"a\\nb\"");
+    }
+
+    fn string_value(vm: &mut Vm, text: &str) -> Value {
+        vm.alloc_object(chiba_lisp_core::object::Object::Str(
+            chiba_lisp_core::object::LispString {
+                chars: text.chars().collect(),
+            },
+        ))
+    }
+
+    /// 文字列の表示を記録する（表記の規則を chiba-s-siki に任せる前の出力）。
+    /// エスケープするのは `\`、`"`、改行、タブ、復帰の 5 つだけで、他の文字
+    /// （他の制御文字、日本語）はそのまま出す。
+    #[test]
+    fn string_output_is_recorded() {
+        let mut vm = vm();
+        let cases = [
+            ("", "\"\""),
+            ("a\\b", "\"a\\\\b\""),
+            ("say \"hi\"", "\"say \\\"hi\\\"\""),
+            ("l1\nl2", "\"l1\\nl2\""),
+            ("t\tr\r", "\"t\\tr\\r\""),
+            ("bell\u{7}", "\"bell\u{7}\""),
+            ("日本語", "\"日本語\""),
+        ];
+        for (text, expected) in cases {
+            let v = string_value(&mut vm, text);
+            assert_eq!(print(&vm, v), expected, "入力: {text:?}");
+        }
+    }
+
+    // ---- CLHS 22.1.3 から決めた期待値 ----
+    //
+    // 前提: cbcl にはまだ readtable-case と *print-case* の設定が無い（reader は
+    // 大文字に変換し、printer は名前のまま出す）。期待値は「readtable-case が
+    // :upcase、*print-case* が :upcase、*print-escape* と *print-gensym* が真、
+    // *package* が COMMON-LISP-USER」の状態に相当するものとして決めた。
+    // 大文字・小文字の設定を入れるときは、ここの期待値を見直す（TODO.md）。
+
+    #[test]
+    fn characters_with_names_print_by_name() {
+        // CLHS 22.1.3.2: *print-escape* が真なら #\ の後に、名前を持つ文字は名前を書く。
+        let vm = vm();
+        assert_eq!(print(&vm, Value::Char('a')), "#\\a");
+        assert_eq!(print(&vm, Value::Char(' ')), "#\\Space");
+        assert_eq!(print(&vm, Value::Char('\n')), "#\\Newline");
+        assert_eq!(print(&vm, Value::Char('\t')), "#\\Tab");
+    }
+
+    #[test]
+    fn uninterned_symbol_prints_with_sharp_colon() {
+        // CLHS 22.1.3.3.1: *print-gensym* が真なら、ホームパッケージの無いシンボルは #: を付ける。
+        let mut vm = vm();
+        let s = vm.make_symbol(&['F', 'O', 'O']);
+        assert_eq!(print(&vm, Value::Symbol(s)), "#:FOO");
+    }
+
+    #[test]
+    fn symbols_accessible_from_cl_user_print_without_prefix() {
+        // CLHS 22.1.3.3.1: 現在のパッケージから見えるシンボルには接頭辞を付けない。
+        let mut vm = vm();
+        let own = vm.intern_str("FOO", PackageId::CL_USER);
+        assert_eq!(print(&vm, Value::Symbol(own)), "FOO");
+        let inherited = vm.intern_str("QUOTE", PackageId::COMMON_LISP);
+        assert_eq!(print(&vm, Value::Symbol(inherited)), "QUOTE");
+    }
+
+    #[test]
+    fn internal_symbol_of_other_package_prints_with_double_colon() {
+        // CLHS 22.1.3.3.1: 見えないシンボルは、ホームパッケージ名と、
+        // internal なら :: を、external なら : を付ける。
+        let mut vm = vm();
+        let s = vm.intern_str("ZZZ", PackageId::COMMON_LISP);
+        assert_eq!(print(&vm, Value::Symbol(s)), "COMMON-LISP::ZZZ");
+    }
+
+    #[test]
+    fn external_symbol_of_unused_package_prints_with_single_colon() {
+        let mut vm = vm();
+        let name: Vec<char> = "OTHER".chars().collect();
+        let pkg = vm.packages.make_package(&name, &[], &[]).unwrap();
+        let s = vm.intern_str("BAR", pkg);
+        chiba_lisp_core::package::export(&mut vm.packages, pkg, s, &['B', 'A', 'R']);
+        assert_eq!(print(&vm, Value::Symbol(s)), "OTHER:BAR");
+    }
+
+    #[test]
+    fn lowercase_symbol_name_is_not_escaped_yet() {
+        // 仕様（CLHS 22.1.3.3）では、readtable-case が :upcase のとき小文字を含む
+        // 名前は |foo| のようにエスケープして出す。エスケープ表示は先送り
+        // （TODO.md）なので、今の出力 foo を記録する。
+        let mut vm = vm();
+        let s = vm.intern_str("foo", PackageId::CL_USER);
+        assert_eq!(print(&vm, Value::Symbol(s)), "foo");
+    }
+
+    #[test]
+    fn functions_and_nil_inside_a_list() {
+        let mut vm = crate::runtime::boot();
+        let car_sym = vm.intern_str("CAR", PackageId::COMMON_LISP);
+        let f = vm.heap.symbol(car_sym).function.unwrap();
+        let tail = vm.cons(Value::NIL, Value::NIL);
+        let l = vm.cons(f, tail);
+        assert_eq!(print(&vm, l), "(#<FUNCTION CAR> NIL)");
     }
 }

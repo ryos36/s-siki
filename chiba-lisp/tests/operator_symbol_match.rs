@@ -37,7 +37,7 @@ fn keyword_defun_is_not_defun() {
 fn uninterned_defun_is_not_defun() {
     assert_eq!(
         eval_lines("(#:defun uf () 2)\n"),
-        vec![";; エラー: (:UNDEFINED-FUNCTION DEFUN)"]
+        vec![";; エラー: (:UNDEFINED-FUNCTION #:DEFUN)"]
     );
 }
 
