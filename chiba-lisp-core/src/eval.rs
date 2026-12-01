@@ -135,7 +135,10 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
 
     // 演算子位置がシンボルでない場合、((lambda (params) body...) args...) の
     // 直接呼び出し（lambda form）だけを認める。これは評価の規則そのもの
-    // （CLHS 3.1.2.1.2.4）なので、言語仕様を注入する側ではなくここで扱う。
+    // （CLHS 3.1.2.1.2.4 Lambda Forms は、関数名の位置に lambda 式を置いた
+    // フォームを lambda form とし、その評価は、lambda 式のレキシカルクロージャを
+    // 与えた引数で funcall するのと同じ、と定めている）なので、言語仕様を注入する側では
+    // なくここで扱う。
     // 判定は名前だけの比較なので、(:lambda ...) も lambda form として動く
     // （TODO.md の「先送りしたもの」）。
     if let Value::Cons(op_c) = op {
