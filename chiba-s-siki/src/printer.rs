@@ -50,9 +50,10 @@ pub fn to_string(s: &Sexp) -> String {
 /// `#\` の後に置く文字表記。名前を持つ文字は名前で、それ以外はそのまま。
 ///
 /// 空白は名前（`Space`）を持つが、名前ではなく文字そのものを書く（`#\ `）。
-/// CLHS 22.1.3.2: "For the graphic standard characters, the character itself
-/// is always used for printing in #\ notation---even if the character also has
-/// a name"。空白は graphic な標準文字である（SBCL 2.4.7 も `#\ ` と印字する）。
+/// CLHS 22.1.3.2 Printing Characters は、graphic な標準文字は名前を持っていても
+/// `#\` の後に文字そのものを書き、graphic でない文字に標準の名前があれば
+/// その名前を書く、と定めている。空白は graphic な標準文字である
+/// （SBCL 2.4.7 も `#\ ` と印字する）。
 fn char_name(c: char) -> String {
     match c {
         '\n' => "Newline".to_string(),
@@ -61,7 +62,9 @@ fn char_name(c: char) -> String {
         '\u{8}' => "Backspace".to_string(),
         '\u{c}' => "Page".to_string(),
         '\u{7f}' => "Rubout".to_string(),
-        // CLHS 13.1.7 の名前には無い文字。SBCL 2.4.7 の印字（#\Nul）に合わせる
+        // CLHS 13.1.7 Character Names に名前が無い文字（13.1.7 が挙げるのは Newline、
+        // Space と、半標準の Rubout、Page、Tab、Backspace、Return、Linefeed だけ）。
+        // SBCL 2.4.7 の印字（#\Nul）に合わせる
         // （CLAUDE.md の「CLHS が処理系ごとに違ってよいとしている箇所は SBCL に
         // 合わせる」）。
         '\0' => "Nul".to_string(),
@@ -133,7 +136,8 @@ mod tests {
 
     #[test]
     fn space_prints_as_itself_and_reads_back() {
-        // CLHS 22.1.3.2: graphic な標準文字は、名前を持っていても文字そのものを書く。
+        // CLHS 22.1.3.2 Printing Characters: graphic な標準文字は、名前を持っていても
+        // #\ の後に文字そのものを書く。
         assert_eq!(to_string(&Sexp::Char(' ')), "#\\ ");
         assert_eq!(crate::read("#\\ ").unwrap(), Sexp::Char(' '));
         // graphic でない文字は名前で書く。

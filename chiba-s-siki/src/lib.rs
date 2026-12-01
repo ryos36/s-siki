@@ -203,7 +203,9 @@ mod tests {
     #[test]
     fn read_accepts_ansi_vector_and_char() {
         // #( と #\ は Scheme 固有ではなく ANSI Common Lisp の標準構文
-        // （CLHS 2.4.8.3 / 2.4.8.5）なので、既定（ansi）では受理する。
+        // （CLHS 2.4.8.3 Sharpsign Left-Parenthesis が #( をベクタの記法として、
+        // 2.4.8.1 Sharpsign Backslash が #\ を文字の記法として定めている）なので、
+        // 既定（ansi）では受理する。
         assert_eq!(
             read("#(1 2 3)"),
             Ok(Sexp::Vector(vec![Sexp::Int(1), Sexp::Int(2), Sexp::Int(3)]))

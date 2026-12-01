@@ -1,7 +1,10 @@
 //! reader: 文字列を [`Sexp`] に変換する。
 //!
 //! ANSI Common Lisp のリーダは「トークンを集める」「集めたトークン全体を
-//! 解釈する」の2段構えになっている（CLHS 2.2 / 2.3）。この実装も同じ構造を
+//! 解釈する」の2段構えになっている（CLHS 2.2 Reader Algorithm が、文字を
+//! 1つずつ読んでトークンを集め、集め終えたトークンを数値かシンボルとして
+//! 解釈する手順を定め、その解釈の規則を 2.3 Interpretation of Tokens が
+//! 定めている）。この実装も同じ構造を
 //! 取る: リスト・文字列・`#` から始まるディスパッチ構文（基数リテラル・
 //! ベクタ・文字リテラルなど）は chumsky の構造的なパーサで読み、それ以外
 //! （シンボル・数値・キーワード・パッケージ修飾シンボル）はまず1つの
@@ -19,7 +22,7 @@ use crate::ast::Sexp;
 use crate::config::{ReaderConfig, ReadtableCase};
 
 // ============================================================
-// トークン蓄積（CLHS 2.2 相当）
+// トークン蓄積（CLHS 2.2 Reader Algorithm のうち、トークンを集める手順に相当）
 // ============================================================
 
 /// トークン中の1文字と、エスケープ経由で得られたかどうか。
@@ -108,7 +111,7 @@ fn token<'a>() -> impl Parser<'a, &'a str, Vec<TokenChar>, extra::Err<Rich<'a, c
 }
 
 // ============================================================
-// トークン解釈（CLHS 2.3 相当）
+// トークン解釈（CLHS 2.3 Interpretation of Tokens 相当）
 // ============================================================
 
 /// トークンの解釈。数か、パッケージ修飾シンボル/キーワードか、
@@ -123,8 +126,9 @@ fn interpret_token(
     if raw.len() == 1 && !raw[0].escaped && raw[0].ch == '.' {
         return Err(Rich::custom(span, "単独の . は symbol ではない"));
     }
-    // 2個以上のドットだけのトークンは無効（consing dot 以外にドットだけの
-    // トークンは意味を持たない。CLHS 2.3.3）。
+    // 2個以上のドットだけのトークンは無効。CLHS 2.3.3 The Consing Dot は、
+    // エスケープを含まずドットだけから成るトークンを reader-error とし、例外は
+    // dotted pair の記法がドットを許す位置にある単独の "." だけとしている。
     if raw.len() >= 2 && raw.iter().all(|tc| !tc.escaped && tc.ch == '.') {
         return Err(Rich::custom(span, "ドットだけのトークンは無効"));
     }
@@ -349,7 +353,9 @@ fn interpret_char_name(name: &str) -> Result<char, String> {
         "BACKSPACE" => Ok('\u{8}'),
         "PAGE" => Ok('\u{c}'),
         "RUBOUT" | "DELETE" => Ok('\u{7f}'),
-        // NUL 文字は CLHS 13.1.7 の標準・半標準の名前には無い。SBCL 2.4.7 は
+        // NUL 文字は CLHS 13.1.7 Character Names に名前が無い（13.1.7 が挙げるのは、
+        // すべての処理系にある Newline と Space、半標準の Rubout、Page、Tab、
+        // Backspace、Return、Linefeed だけ）。SBCL 2.4.7 は
         // Nul と印字し、Nul と Null の両方を読むので、それに合わせる。
         "NUL" | "NULL" => Ok('\0'),
         _ => Err(format!("未知の文字名: {name}")),
@@ -357,7 +363,7 @@ fn interpret_char_name(name: &str) -> Result<char, String> {
 }
 
 // ============================================================
-// 構文（CLHS 2.4 相当）
+// 構文（CLHS 2.4 Standard Macro Characters 相当）
 // ============================================================
 
 /// 文字列を1つの S式として読むパーサ（[`ReaderConfig::ansi`]）。末尾まで消費する。
@@ -805,7 +811,8 @@ mod tests {
     #[test]
     fn multiple_dots_only_token_is_error() {
         // consing dot として特別なのは単独の "." だけ。2個以上のドットだけの
-        // トークンは Common Lisp では無効（CLHS 2.3.3）。
+        // トークンは Common Lisp では無効（CLHS 2.3.3 The Consing Dot が、
+        // ドットだけから成るトークンを reader-error としている）。
         assert!(is_err(".."));
         assert!(is_err("..."));
     }
@@ -1021,7 +1028,9 @@ mod tests {
     #[test]
     fn accepts_ansi_vector_and_char() {
         // #( と #\ は Scheme 固有ではなく ANSI Common Lisp の標準構文
-        // （CLHS 2.4.8.3 / 2.4.8.5）。Scheme 固有で拒否すべきは #t #f #nil の方。
+        // （CLHS 2.4.8.3 Sharpsign Left-Parenthesis が #( をベクタの記法として、
+        // 2.4.8.1 Sharpsign Backslash が #\ を文字の記法として定めている）。
+        // Scheme 固有で拒否すべきは #t #f #nil の方。
         assert_eq!(
             parse("#(1 2 3)"),
             Sexp::Vector(vec![Sexp::Int(1), Sexp::Int(2), Sexp::Int(3)])
