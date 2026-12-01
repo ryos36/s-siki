@@ -3,6 +3,7 @@
 pub mod bridge;
 pub mod builtins;
 pub mod numeric;
+pub mod operators;
 pub mod printer;
 pub mod runtime;
 pub mod special;

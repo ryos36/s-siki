@@ -1,4 +1,4 @@
-# 特殊形式・直書きの特別扱い 一覧
+# 特殊形式・特殊形式と同じ形で扱う演算子 一覧
 
 cbcl（chiba-lisp）が評価できる「関数ではない構文」の完全な一覧。ここに無いものは特殊形式ではない
 （`cond` や `when` のような制御構造は特殊形式ではなく、そもそも存在しない。[13-limitations.md](../manual/13-limitations.md) 参照）。
@@ -35,19 +35,26 @@ cbcl（chiba-lisp）が評価できる「関数ではない構文」の完全な
 | `LOAD-TIME-VALUE` | ソース上の出現ごとに1回だけ評価してキャッシュする |
 | `EVAL-WHEN` | `:EXECUTE`（および legacy の `EVAL`）が含まれるときだけ body を実行する |
 
-## 特殊形式ではないが直書きされている特別扱い 5 個
+## 特殊形式ではないが、特殊形式と同じ形で扱う演算子 4 個
 
-ANSI では `defun`/`defmacro`/`handler-bind`/`handler-case`/`lambda` はいずれもマクロとして
-定義できるものだが、マクロ展開の土台となる prelude 機構がまだ無いため、
-`chiba-lisp-core/src/eval.rs` の `eval_cons` にシンボル名の文字列比較で直書きされている。
+ANSI では `defun`/`defmacro`/`handler-bind`/`handler-case` はマクロとして定義できるものだが、
+マクロ展開の土台となる prelude 機構がまだ無いため、特殊形式と同じ形（未評価の引数フォームと
+環境を受け取る）で実装している。実装は `chiba-lisp/src/operators.rs` にあり、`runtime.rs` が
+`COMMON-LISP` のシンボルとして登録する。そのため、演算子の位置に同じ名前の keyword などを
+書いても、これらの形式にはならない（`UNDEFINED-FUNCTION`）。
 
 | 名前 | 実装 | 備考 |
 |---|---|---|
-| `DEFUN` | `defun_bootstrap` | 名前のシンボル自身を返す |
-| `DEFMACRO` | `defmacro_bootstrap` | シンボルセルに `is_macro` を立てる |
-| `HANDLER-BIND` | `eval_handler_bind` | ハンドラ節は `#'(lambda (c) ...)` のように評価が必要な形で書く |
-| `HANDLER-CASE` | `eval_handler_case` | 内部で `block`/`return-from` に展開する |
-| `LAMBDA` | `eval_cons` 内で演算子位置の `(lambda ...)` を直接判定 | 値として渡すには `#'(lambda ...)` か `(function (lambda ...))` が要る |
+| `DEFUN` | `operators::defun` | 名前のシンボル自身を返す |
+| `DEFMACRO` | `operators::defmacro` | シンボルセルに `is_macro` を立てる |
+| `HANDLER-BIND` | `operators::handler_bind` | ハンドラ節は `#'(lambda (c) ...)` のように評価が必要な形で書く |
+| `HANDLER-CASE` | `operators::handler_case` | 内部で `block`/`return-from` に展開する |
+
+## 演算子の位置の `lambda`
+
+`((lambda (x) ...) 1)` のような、演算子の位置の `(lambda ...)`（lambda form）は評価の規則
+（CLHS 3.1.2.1.2.4）なので、`chiba-lisp-core/src/eval.rs` の `eval_cons` が直接扱う。値として渡すには
+`#'(lambda ...)` か `(function (lambda ...))` が要る。
 
 ## ラムダリストのキーワード
 

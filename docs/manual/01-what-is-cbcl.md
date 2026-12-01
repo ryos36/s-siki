@@ -3,7 +3,7 @@
 `cbcl` は、Common Lisp の評価規則・特殊形式・マクロ・コンディション処理を学習・実験するための、
 小さな lisp 処理系。**Common Lisp の部分集合ですらない**。持っているのは次のものだけである。
 
-- 特殊形式 25個 + マクロとして直書きされている `defun`/`defmacro`/`handler-bind`/`handler-case`/`lambda`（[docs/reference/special-forms.md](../reference/special-forms.md)）
+- 特殊形式 25個 + 特殊形式と同じ形で扱う `defun`/`defmacro`/`handler-bind`/`handler-case` + 演算子の位置の `lambda`（[docs/reference/special-forms.md](../reference/special-forms.md)）
 - 組み込み関数 22個（`+ - * / < > <= >= =` と `car cdr cons list append values eq not null atom consp symbolp funcall`。[docs/reference/builtins.md](../reference/builtins.md)）
 
 それが全部である。`print` のように画面に何かを表示する関数、`cond`/`when`/`loop` のような

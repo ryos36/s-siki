@@ -98,6 +98,10 @@ impl SpecialOp {
     }
 }
 
+use std::collections::HashMap;
+
+use crate::value::SymId;
+
 /// 特殊形式の実装。`args` はオペレータを除いた残りのリスト。
 pub type SpecialFn = fn(
     &mut crate::vm::Vm,
@@ -105,17 +109,35 @@ pub type SpecialFn = fn(
     crate::value::EnvId,
 ) -> Result<crate::values::Values, crate::control::Control>;
 
-/// `SpecialOp` を添字にした関数表。chiba-lisp が起動時に埋める
-/// （core は個々の特殊形式の意味を知らない）。
+/// 特殊形式の関数表。chiba-lisp が起動時に埋める（core は個々の特殊形式の
+/// 意味を知らない）。
+///
+/// - `fns`: ANSI の 25 個の特殊形式（`SpecialOp` を添字にする）
+/// - `by_symbol`: それ以外に chiba-lisp がシンボルで登録する演算子。ANSI では
+///   マクロだが、マクロで書く仕組み（prelude）がまだ無いので、特殊形式と同じ
+///   形（未評価の引数フォームと環境を受け取る）で注入するもの（`defun` など）
 pub struct SpecialTable {
     fns: [Option<SpecialFn>; SpecialOp::COUNT],
+    by_symbol: HashMap<SymId, SpecialFn>,
 }
 
 impl SpecialTable {
-    pub const fn empty() -> SpecialTable {
+    pub fn empty() -> SpecialTable {
         SpecialTable {
             fns: [None; SpecialOp::COUNT],
+            by_symbol: HashMap::new(),
         }
+    }
+
+    /// シンボルで演算子を登録する。シンボルは intern 済みのもの（GC で回収
+    /// されない）を渡す。
+    pub fn set_by_symbol(&mut self, sym: SymId, f: SpecialFn) {
+        self.by_symbol.insert(sym, f);
+    }
+
+    #[inline]
+    pub fn get_by_symbol(&self, sym: SymId) -> Option<SpecialFn> {
+        self.by_symbol.get(&sym).copied()
     }
 
     pub fn set(&mut self, op: SpecialOp, f: SpecialFn) {

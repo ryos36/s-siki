@@ -17,7 +17,7 @@
 - **eval（評価器）**: `chiba-lisp-core`（値・ヒープ・GC・シンボル・パッケージ・環境・制御の型）＋ `chiba-lisp`（特殊形式・組み込み関数・橋渡し）の2層構成。PAIP の25個の特殊形式が揃った: `quote` `function` `setq` `if` `block` `return-from` `tagbody` `go` `catch` `throw` `let` `let*` `symbol-macrolet` `flet` `labels` `macrolet` `multiple-value-call` `multiple-value-prog1` `progn` `progv` `unwind-protect` `locally` `the` `load-time-value` `eval-when`。加えて `defun`/`defmacro`（再帰・マクロ展開）、`handler-bind`/`handler-case`（コンディション処理。`restart-case` は未対応）、演算子位置の `(lambda ...)` 即時呼び出しに対応。
   - ラムダリストは `&optional`（デフォルト値・supplied-p）/`&rest`/`&key`（未知キーワード拒否）まで対応。`&aux`・明示的キーワード指定 `((:kw var) ...)` は未対応。
   - `flet`/`labels`/`macrolet` はレキシカルな関数の名前空間（`Env.functions`）を使う。`symbol-macrolet` は変数と同じ環境チェーンを1段ずつ揃って辿るので、内側の `let` が外側のシンボルマクロを正しく隠す。`symbol-macrolet` の名前への `setq` は setf の仕組みが無いため未対応。
-  - `handler-bind`/`handler-case` は ANSI では特殊形式ではなくマクロだが、defmacro で書ける prelude 機構がまだ無いので `defun`/`defmacro` と同じ理由で直書きしてある。型の一致判定は CLOS の階層が無いため、`ERROR`/`CONDITION`/`T` を万能一致、それ以外はコンディションの `:kind` と型指定子の名前が一致するかだけで見る簡易版。
+  - `handler-bind`/`handler-case` は ANSI では特殊形式ではなくマクロだが、defmacro で書ける prelude 機構がまだ無いので、`defun`/`defmacro` と同じく特殊形式と同じ形で chiba-lisp から注入している（`chiba-lisp/src/operators.rs`）。型の一致判定は CLOS の階層が無いため、`ERROR`/`CONDITION`/`T` を万能一致、それ以外はコンディションの `:kind` と型指定子の名前が一致するかだけで見る簡易版。
   - 非局所脱出は `Vm::exits` で動的な有効性を判定する（block/tagbody を抜けた後にクロージャ越しに参照すると control-error）。special_op は立っているが実体が未登録の特殊形式を書くと、panic ではなく PROGRAM-ERROR がシグナルされる。
   - 逆引用符: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開する。`,@` の展開には組み込み関数 `append`（2引数版のみ）を使う。ネストしたバッククォート（二重の `` ` ``）は深さの区別が未実装のためエラーにする。
   - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
@@ -29,7 +29,7 @@
 
 1. **コンディションシステムの残り**: `restart-case`/`invoke-restart`。今は `handler-bind`/`handler-case` のみ。
 2. **CLOS 相当の型階層**: 今のコンディション型一致は名前比較のみ（`ERROR`/`CONDITION`/`T` が万能一致）。構造化されたコンディション型・クラス階層は無い。
-3. **prelude 機構**: `defun`/`defmacro`/`handler-bind`/`handler-case`/`(lambda ...)` は本来マクロで書けるものだが、defmacro で定義した prelude を起動時に読み込む仕組みがまだ無く、chiba-lisp-core に直書きしてある。
+3. **prelude 機構**: `defun`/`defmacro`/`handler-bind`/`handler-case` は本来マクロで書けるものだが、defmacro で定義した prelude を起動時に読み込む仕組みがまだ無く、特殊形式と同じ形で chiba-lisp から注入している（`chiba-lisp/src/operators.rs`）。
 4. **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
 5. **REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
 6. **エラー文言**: chumsky のエラー文言が素っ気ない／英語のまま。
@@ -66,5 +66,4 @@
 - コンディション型の一致判定は名前比較のみ（CLOS の型階層は無い）。
 - 複数エラー（タグなしリスト）の経路は未テスト。
 - `Sexp` のまま `car`/`mapcar`/`getf` などで操作する関数は、chiba-s-siki・chiba-lisp-core・chiba-lisp のどれにも無い。`Sexp` を扱う外部の利用者は各自で実装することになる。置き場所は未定。
-- `(lambda ...)` を演算子位置に直接書いたときの評価と `defun`/`defmacro`/`handler-bind`/`handler-case` は、本来どちらもマクロ展開だが、`chiba-lisp-core::eval` に暫定的な特別扱いとして直書きしてある（prelude 機構が無いため）。
 - `target/` と `_DELETE/` は `.gitignore` 済み。画像類は保全のため commit に含む。

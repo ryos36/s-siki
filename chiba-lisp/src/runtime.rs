@@ -7,10 +7,10 @@
 use chiba_lisp_core::function::{BuiltinFn, Code, Function, FunctionKind, LambdaList};
 use chiba_lisp_core::object::Object;
 use chiba_lisp_core::package::{self, PackageId};
-use chiba_lisp_core::special_op::SpecialOp;
+use chiba_lisp_core::special_op::{SpecialFn, SpecialOp};
 use chiba_lisp_core::vm::Vm;
 
-use crate::{builtins, numeric, special};
+use crate::{builtins, numeric, operators, special};
 
 pub fn boot() -> Vm {
     let mut vm = chiba_lisp_core::boot::make_vm();
@@ -51,6 +51,12 @@ pub fn boot() -> Vm {
     vm.specials
         .set(SpecialOp::UnwindProtect, special::sf_unwind_protect);
 
+    // ANSI ではマクロだが、特殊形式と同じ形で注入する演算子（operators.rs）。
+    install_operator(&mut vm, "DEFUN", operators::defun);
+    install_operator(&mut vm, "DEFMACRO", operators::defmacro);
+    install_operator(&mut vm, "HANDLER-BIND", operators::handler_bind);
+    install_operator(&mut vm, "HANDLER-CASE", operators::handler_case);
+
     install_builtin(&mut vm, "+", numeric::add);
     install_builtin(&mut vm, "-", numeric::sub);
     install_builtin(&mut vm, "*", numeric::mul);
@@ -76,6 +82,15 @@ pub fn boot() -> Vm {
     install_builtin(&mut vm, "FUNCALL", builtins::funcall_fn);
 
     vm
+}
+
+/// 演算子を COMMON-LISP にインターンし、export した上で、シンボルを鍵にして
+/// 特殊形式の表に登録する。export しないと COMMON-LISP-USER から見えない。
+fn install_operator(vm: &mut Vm, name: &str, f: SpecialFn) {
+    let chars: Vec<char> = name.chars().collect();
+    let sym = vm.intern_str(name, PackageId::COMMON_LISP);
+    package::export(&mut vm.packages, PackageId::COMMON_LISP, sym, &chars);
+    vm.specials.set_by_symbol(sym, f);
 }
 
 /// 組み込み関数を COMMON-LISP にインターンし、export した上で関数セルに載せる。

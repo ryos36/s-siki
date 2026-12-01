@@ -24,6 +24,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - `chiba-lisp/` … lisp 本体（lib + bin、実行ファイル名 `cbcl`）。特殊形式の実装・組み込み関数・S式との橋渡しを持つ
   - `src/bridge.rs` … 逆引用符の展開。展開する関数を chiba-lisp-core の `Sexp` から `Value` への変換に渡す
   - `src/special.rs` … 特殊形式の実装（quote/if/progn/setq/function/let/let\*/block/return-from/tagbody/go/catch/throw/unwind-protect）
+  - `src/operators.rs` … ANSI ではマクロだが特殊形式と同じ形で注入する演算子（defun/defmacro/handler-bind/handler-case）。`runtime.rs` が COMMON-LISP のシンボルで登録する
   - `src/numeric.rs` `src/builtins.rs` … 組み込み関数
   - `src/printer.rs` … `Value` を文字列に変換
   - `src/runtime.rs` … `chiba_lisp_core::boot::make_vm` に特殊形式・組み込み関数を配線した `Vm` を作る
