@@ -6,7 +6,7 @@
 //! `SpecialTable::set_by_symbol` で登録する。CLHS 3.1.2.1.2.2 Macro Forms は、
 //! 処理系はマクロを特殊形式として実装してよいが、それは同じ働きのマクロ定義も
 //! 用意する場合に限る、と定めている。そのマクロ定義はまだ用意していない
-//! （TODO.md の技術 4）。
+//! （TODO.md の「prelude 機構」）。
 
 use chiba_lisp_core::control::{Control, ExitKind};
 use chiba_lisp_core::eval::{

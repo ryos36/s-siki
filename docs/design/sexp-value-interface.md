@@ -43,4 +43,4 @@
 3. `Value` から `Sexp` は、今はアトムだけ。cons、関数オブジェクト、`Marker` はエラー。シンボルは `COMMON-LISP-USER` から見た形にする（`*package*` が無いため固定）。
 4. 値の表記の規則は chiba-s-siki の `print` に一本化した。例外は `NIL`（printer.rs が `NIL` と出す）と、`Sexp` にできない値（`#<FUNCTION ...>`、`#<UNBOUND>`）。
 
-先送りしたもの（cons の変換、大文字・小文字、エスケープ表示、`*package*` など）は TODO.md の各項目（技術 3、7、8 など）を参照。
+先送りしたもの（cons の変換、大文字・小文字、エスケープ表示、`*package*` など）は TODO.md の各項目（「大文字・小文字の扱いとシンボルのエスケープ表示」「`*package*`」「共有と循環の扱い」など）を参照。

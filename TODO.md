@@ -7,63 +7,61 @@ push していないコミットは `git log --oneline origin/main..main` で確
 機能の現状は [README.md](README.md)、[docs/manual/](docs/manual/README.md)、[docs/reference/](docs/reference/) に書いてある。
 概要・構成・コマンド・設計ルールは [CLAUDE.md](CLAUDE.md) を参照（重複を避けるためここには書かない）。
 
-## 番号の付け方
+## 項目の参照
 
-- 項目の番号は他の箇所から参照するので、項目を除いても振り直さない（欠番にする）。
-- Markdown の番号付きリストは番号を振り直して表示するので、使わずに番号を書いた箇条書きにしている。
-- 新しい項目は、置く節にかかわらず、使っていない最大の番号の次を付ける。2026-12-02 の時点で使った最大の番号は、やるべきことが 22、決めることが 6。
+番号付きのリストの番号は並び順（優先順位）を表すだけで、優先順位を変えたら振り直す。他の文書やソースのコメントから項目を参照するときは、番号ではなく題名で参照する（例: TODO.md の「prelude 機構」）。
 
 ## 技術
 
 ### 順序が決まっているもの（上から順に行う）
 
-- **3. 大文字・小文字の扱いとシンボルのエスケープ表示**（SBCL にならう）: `readtable-case`、`*print-case*`、`nil` の綴り、`|foo|` の表示をまとめて行う。REPL の出力が変わるので、次の公開（運用 6）の前、prelude 機構より先に行う。
+1. **大文字・小文字の扱いとシンボルのエスケープ表示**（SBCL にならう）: `readtable-case`、`*print-case*`、`nil` の綴り、`|foo|` の表示をまとめて行う。REPL の出力が変わるので、運用の「次の公開」の前、「prelude 機構」より先に行う。
    - 既定は SBCL と同じ `:upcase`（CLAUDE.md の「仕様・設計」）。区別するモードは設定で選べるようにする。
    - API の形: reader の `read`/`read_with` に合わせて、chiba-s-siki に `print_with` を足し、`print` は既定の設定で `print_with` を呼ぶ（既存の `print` の呼び方は変わらない。2026-12-02 に決定）。
    - 今の状態: chiba-s-siki は `(car nil)` を `(CAR nil)` と印字する（reader は大文字に変換するが、`Sexp::Nil` の綴りは `nil` に固定）。cbcl は `NIL` を chiba-lisp 側で出している。
    - シンボルのエスケープ表示: `|...|` と `\` によるエスケープを、chiba-s-siki の `print` も cbcl も出さない。`|foo|` と読んだシンボルが `foo` と表示され、読み直すと `FOO` になる（CLHS 22.1.3.3 との食い違い）。
    - 設定を入れるときは、「`readtable-case` と `*print-case*` が `:upcase`」という前提で書いた printer のテストの期待値を見直す。
-- **4. prelude 機構**: Lisp で書いた定義を起動時に読み込む仕組み。これができると、`defun`/`defmacro`/`handler-bind`/`handler-case` をマクロとして書き直せ、`when`/`unless`/`cond` などの標準マクロも足せる。
+2. **prelude 機構**: Lisp で書いた定義を起動時に読み込む仕組み。これができると、`defun`/`defmacro`/`handler-bind`/`handler-case` をマクロとして書き直せ、`when`/`unless`/`cond` などの標準マクロも足せる。
    - `defun` などを特殊形式として実装するときは、同じ内容のマクロ定義も用意する（CLHS 3.1.2.1.2.2）。prelude ができると用意できる。
    - 演算子の位置の `lambda` の判定: 名前だけを比べているので、`(:lambda ...)` も `lambda` として動く。prelude で解消できる。
-   - ネストした逆引用符（技術 10）が要るかどうかは、この項目の設計で決まる。`defun` などをマクロとして定義するだけなら普通は要らず、要るのはマクロを生成するマクロを prelude に書く場合。
-- **5. コンディションシステムの残り**: `restart-case`/`invoke-restart`。prelude 機構（技術 4）の後に行う。prelude ができていればマクロとして書ける部分がある。
+   - ネストした逆引用符（「言語機能の不足分」）が要るかどうかは、この項目の設計で決まる。`defun` などをマクロとして定義するだけなら普通は要らず、要るのはマクロを生成するマクロを prelude に書く場合。
+3. **コンディションシステムの残り**: `restart-case`/`invoke-restart`。「prelude 機構」の後に行う。prelude ができていればマクロとして書ける部分がある。
 
 ### その後（必要になった順に行う。項目の並びは順序ではない）
 
 項目の間の関係:
-- 7 と 8 は、どちらも `value_to_sexp`（`chiba-lisp-core/src/sexp.rs`）を変える。続けて行うか、まとめて行う。
-- 11 と 8: cons の変換（8）の意味づけ（共有構造の扱い）は、使う側が現れてから決める。そのため、11 で `Sexp` の cons の使い方を先に決め、それを 8 の設計に反映する。
-- 10 のネストした逆引用符は、技術 4 の設計で要ると決まれば、4 と一緒に行う。
-- 9、13〜15、21 は、他の項目と関係しない。
+- 「`*package*`」と「共有と循環の扱い」は、どちらも `value_to_sexp`（`chiba-lisp-core/src/sexp.rs`）を変える。続けて行うか、まとめて行う。
+- 「`Sexp` を操作する関数の置き場所」と「共有と循環の扱い」: cons の変換の意味づけ（共有構造の扱い）は、使う側が現れてから決める。そのため、`Sexp` を操作する関数で cons の使い方を先に決め、それを cons の変換の設計に反映する。
+- 「言語機能の不足分」のネストした逆引用符は、「prelude 機構」の設計で要ると決まれば、prelude と一緒に行う。
+- ほかの項目は、互いに関係しない。
 
-- **7. `*package*`（現在のパッケージ）**: `in-package` などを入れるとき。今の `Value` から `Sexp` への変換は、シンボルを修飾するかどうかを `COMMON-LISP-USER` から見えるかで決めている。`*package*` を入れるときに、この変換と、`Sexp` から `Value` への変換（無印のシンボルの intern 先）を見直す。
-- **8. 共有と循環の扱い**:
+- **`*package*`（現在のパッケージ）**: `in-package` などを入れるとき。今の `Value` から `Sexp` への変換は、シンボルを修飾するかどうかを `COMMON-LISP-USER` から見えるかで決めている。`*package*` を入れるときに、この変換と、`Sexp` から `Value` への変換（無印のシンボルの intern 先）を見直す。
+- **共有と循環の扱い**:
    - `Value` から `Sexp` への cons の変換: 今はアトムだけで、cons はエラー。共有構造（同じ cons を複数の場所から参照するもの）の扱いが未決。`Sexp` は木なので共有を表せず、複製すると 2 の n 乗の大きさになりうる。`*print-circle*` とは別の問題で、`Sexp` に共有を表す型が無い限り解消しない。
    - `*print-circle*` 相当: 共有と循環を `#n=`/`#n#` で表示する。SBCL にならう。
    - 循環したリストを表示すると止まらない。
-- **9. CLOS 相当の型階層**: 今のコンディション型の一致判定は名前比較のみ（`ERROR`/`CONDITION`/`T` が万能一致、それ以外はコンディションの `:kind` と型指定子の名前が一致するかだけを見る）。
-- **10. 言語機能の不足分**:
+- **CLOS 相当の型階層**: 今のコンディション型の一致判定は名前比較のみ（`ERROR`/`CONDITION`/`T` が万能一致、それ以外はコンディションの `:kind` と型指定子の名前が一致するかだけを見る）。
+- **言語機能の不足分**:
    - `&aux`、`&key` の明示的なキーワード指定 `((:kw var) ...)`（今はエラー）
    - `setf`。`symbol-macrolet` の名前への `setq` もこれで解消する（今は PROGRAM-ERROR）
    - `handler-bind` の、ハンドラ実行中は自分自身より内側のハンドラを無効にする取り決め。今は、同じ型のコンディションをハンドラの中で signal し直すと、自分自身に再度一致しうる
    - ネストした逆引用符（`` ``x ``）。内側の `,`/`,@` がどちらの逆引用符に属するかを深さで区別する必要がある（今はエラー）
-- **11. `Sexp` を操作する関数の置き場所**: `car`/`mapcar`/`getf` などを `Sexp` に対して使う関数が、3 crate のどれにも無い。`Sexp` を扱う外部の利用者は各自で実装することになる。
-- **13. GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
-- **14. REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
-- **15. エラーの表示**: REPL は reader のエラーの S式をそのまま表示している。`:reason` から文言を作る仕組みが無い。`:expected` の候補は chumsky の内部表示のままで英語。
-- **21. 多倍長整数**（機能の追加。0.5.0 には入れない）: CLHS では整数の大きさに上限が無く、SBCL は多倍長整数として読む。cbcl は今は i64 に収まらない整数を reader のエラー（`:integer-too-large`）にし、計算で溢れると `ARITHMETIC-ERROR` にしている。対応するには、`Sexp` と `Value` の整数の型、四則演算などの組み込み関数、`Sexp` と `Value` の変換、printer に手が入り、chiba-s-siki の公開 API も変わる。
+- **`Sexp` を操作する関数の置き場所**: `car`/`mapcar`/`getf` などを `Sexp` に対して使う関数が、3 crate のどれにも無い。`Sexp` を扱う外部の利用者は各自で実装することになる。
+- **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
+- **REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
+- **エラーの表示**: REPL は reader のエラーの S式をそのまま表示している。`:reason` から文言を作る仕組みが無い。`:expected` の候補は chumsky の内部表示のままで英語。
+- **多倍長整数**（機能の追加。0.5.0 には入れない）: CLHS では整数の大きさに上限が無く、SBCL は多倍長整数として読む。cbcl は今は i64 に収まらない整数を reader のエラー（`:integer-too-large`）にし、計算で溢れると `ARITHMETIC-ERROR` にしている。対応するには、`Sexp` と `Value` の整数の型、四則演算などの組み込み関数、`Sexp` と `Value` の変換、printer に手が入り、chiba-s-siki の公開 API も変わる。
 
 ## 運用（優先順位の順）
 
-- **6. 次の公開（版を上げる）**: 技術 3 で出力が変わるので、3 の後にまとめて上げる。
+1. **次の公開（版を上げる）**: 技術の「大文字・小文字の扱いとシンボルのエスケープ表示」で出力が変わるので、その後にまとめて上げる。
    - chiba-s-siki: 0.5.0。0.4.0 にしたときと同じ基準（出力が変わる変更を含むなら 2 番目の数字を上げる。`d6e9052`）を当てる。変更点は「懸念・注意」の「公開済みの版との違い」。
    - chiba-lisp-core: 0.0.2。API が変わった（`sexp` モジュール、`SpecialTable` のシンボルでの登録など）。位置づけは内部用のまま（外部からの直接利用は想定しない）。
    - chiba-lisp: 0.2.0。出力と評価の挙動が変わった（「公開済みの版との違い」）。
    - 3 crate 共通: ソースのコメントと CLAUDE.md で、`#\` の構文の根拠の CLHS の節番号を 2.4.8.5 から 2.4.8.1 に直した（2.4.8.5 は `#:` の節）。公開済みの版には誤った番号が残っている。挙動には関係しない。
    - 依存の追従: chiba-lisp-core → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-lisp-core を `"=0.0.1"` から `"=0.0.2"` に。
-- **12. 文書の出力例を自動で照合する仕組み**: 今は `tools/doccheck.py`（`docs/manual/` と `chiba-lisp/README.md` の `cbcl>` の例を REPL で実行し、載っている出力と比べる）と `tools/compare.py`（2 回分の結果を比べる）を手で実行している。どちらも Python で、cargo test に含まれず CI では動かない。cargo test の中で動き、CI で毎回確かめられる形にする。
-- **1. ローカルのブランチ `refactor/crate-boundary` を削除する（2026-12-08 以降）**: コミットはすべて main に入っている（`git merge-base --is-ancestor refactor/crate-boundary main` が成功する）。2026-12-01 に、1 週間ほど残してから削除すると決めた。削除は `git branch -d refactor/crate-boundary`（main に入っていないコミットがあれば拒否される）。
+2. **文書の出力例を自動で照合する仕組み**: 今は `tools/doccheck.py`（`docs/manual/` と `chiba-lisp/README.md` の `cbcl>` の例を REPL で実行し、載っている出力と比べる）と `tools/compare.py`（2 回分の結果を比べる）を手で実行している。どちらも Python で、cargo test に含まれず CI では動かない。cargo test の中で動き、CI で毎回確かめられる形にする。
+3. **ローカルのブランチ `refactor/crate-boundary` を削除する（2026-12-08 以降）**: コミットはすべて main に入っている（`git merge-base --is-ancestor refactor/crate-boundary main` が成功する）。2026-12-01 に、1 週間ほど残してから削除すると決めた。削除は `git branch -d refactor/crate-boundary`（main に入っていないコミットがあれば拒否される）。
 
 ## 決めること
 
@@ -83,7 +81,7 @@ push していないコミットは `git log --oneline origin/main..main` で確
 
 ### 公開済みの版との違い
 
-公開済みの版は chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0（2026-08-07 に公開。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`）。公開済みの各版の中では、説明書と挙動は一致している。食い違うのは、crates.io の説明を読んだ人がリポジトリの最新を使う場合（またはその逆）。次の公開（運用 6）の変更点の一覧として使う。
+公開済みの版は chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0（2026-08-07 に公開。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`）。公開済みの各版の中では、説明書と挙動は一致している。食い違うのは、crates.io の説明を読んだ人がリポジトリの最新を使う場合（またはその逆）。運用の「次の公開」の変更点の一覧として使う。
 
 - chiba-lisp 0.1.0 との違い:
    - uninterned シンボルを `#:FOO` と表示する。パッケージ修飾を付けて表示する（`COMMON-LISP::ZZZ`）。

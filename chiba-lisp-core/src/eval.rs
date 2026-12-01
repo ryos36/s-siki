@@ -140,7 +140,7 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
     // 与えた引数で funcall するのと同じ、と定めている）なので、言語仕様を注入する側では
     // なくここで扱う。
     // 判定は名前だけの比較なので、(:lambda ...) も lambda form として動く
-    // （TODO.md の技術 4）。
+    // （TODO.md の「prelude 機構」）。
     if let Value::Cons(op_c) = op {
         let op_head = vm.heap.car(op_c);
         if symbol_named(vm, op_head, "LAMBDA") {
