@@ -9,13 +9,17 @@ public API may change without notice. Documentation is in Japanese.*
 外部から直接利用することは想定していない。公開 API は予告なく変更する。**
 
 言語仕様（特殊形式・組み込み関数・マクロ）は持たない。持っているのは、値・ヒープ・GC・
-シンボル・パッケージ・環境・多値・非局所脱出、といった評価器の土台だけである。特殊形式の実体は
-`chiba-lisp` 側が `Vm::specials`（`SpecialTable`）を通じて注入する。
+シンボル・パッケージ・環境・多値・非局所脱出、といった評価器の土台と、chiba-s-siki の `Sexp`
+との相互変換である。特殊形式の実体は `chiba-lisp` 側が `Vm::specials`（`SpecialTable`）を通じて
+注入する。
 
 ## 構成
 
 - `value.rs` `cons.rs` `object.rs` `symbol.rs` `package.rs` `env.rs` `function.rs` `values.rs`
   `control.rs` — 値・ヒープ・シンボル・パッケージ・環境・関数・多値・非局所脱出の型
+- `sexp.rs` — chiba-s-siki の `Sexp` と `Value` の相互変換。`Sexp` から `Value` は intern と
+  cons・文字列の確保を行い、逆引用符の展開は呼び出し側から関数として受け取る。`Value` から
+  `Sexp` は今はアトムだけ（cons、関数オブジェクトはエラー）
 - `gc/` — mark-sweep GC。値は arena（添字参照）に置き、根はシャドースタック（`RootStack`）で
   明示管理する。安全点は Alloc と EvalStep の2種類のみ
 - `eval.rs` — eval/apply の骨格

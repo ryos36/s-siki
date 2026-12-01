@@ -14,6 +14,7 @@ rust-version.workspace = true
 
 # ランタイム中核（値・ヒープ・GC・シンボル・パッケージ）。lib のみ。
 [dependencies]
+chiba-s-siki = { path = "../chiba-s-siki", version = "0.4" }
 
 [features]
 # 全安全点で強制GC + 検証を行う。cargo test --features gc-stress で有効化。

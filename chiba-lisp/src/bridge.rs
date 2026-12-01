@@ -1,83 +1,16 @@
-//! chiba-s-siki の `Sexp`（構文）から評価器の `Value`（意味）への橋渡し。
+//! chiba-s-siki の `Sexp`（構文）を評価器の `Value` にする入口。
 //!
-//! シンボル・キーワードのインターン、パッケージ修飾子の解決はここで行う。
-//! chiba-s-siki はインターンを知らない（構文だけを担当する）ので、その境界
-//! がこのモジュール。`*package*` はまだ無いので、無印のシンボルは常に
-//! COMMON-LISP-USER にインターンする（ANSI の既定 `*package*` に相当）。
+//! `Sexp` と `Value` の相互変換は chiba-lisp-core（`chiba_lisp_core::sexp`）が持つ。
+//! このモジュールが持つのは、言語の側の処理である逆引用符の展開だけで、
+//! それを変換に渡す。
 
-use chiba_lisp_core::object::{LispString, Object};
-use chiba_lisp_core::package::PackageId;
 use chiba_lisp_core::value::Value;
 use chiba_lisp_core::vm::Vm;
 use chiba_s_siki::ast::Sexp;
 
+/// `Sexp` を `Value` に変換する。逆引用符は [`expand_backquote`] で展開する。
 pub fn sexp_to_value(vm: &mut Vm, sexp: &Sexp) -> Result<Value, String> {
-    match sexp {
-        Sexp::Nil => Ok(Value::NIL),
-        Sexp::Symbol(name) => {
-            let chars: Vec<char> = name.chars().collect();
-            Ok(Value::Symbol(vm.intern(&chars, PackageId::CL_USER).0))
-        }
-        Sexp::Keyword(name) => {
-            let chars: Vec<char> = name.chars().collect();
-            Ok(Value::Symbol(vm.intern(&chars, PackageId::KEYWORD).0))
-        }
-        Sexp::Qualified { package, name, .. } => {
-            let pkg_chars: Vec<char> = package.chars().collect();
-            let pkg = vm
-                .packages
-                .find_package(&pkg_chars)
-                .ok_or_else(|| format!("未知のパッケージ: {package}"))?;
-            let name_chars: Vec<char> = name.chars().collect();
-            Ok(Value::Symbol(vm.intern(&name_chars, pkg).0))
-        }
-        Sexp::Uninterned(name) => {
-            let chars: Vec<char> = name.chars().collect();
-            Ok(Value::Symbol(vm.make_symbol(&chars)))
-        }
-        Sexp::Int(n) => Ok(Value::Fixnum(*n)),
-        Sexp::Float(f) => Ok(Value::Float(*f)),
-        Sexp::Str(s) => {
-            let chars: Vec<char> = s.chars().collect();
-            Ok(vm.alloc_object(Object::Str(LispString { chars })))
-        }
-        Sexp::Char(c) => Ok(Value::Char(*c)),
-        Sexp::List(items) => {
-            // 末尾から cons していく。sweep が動くので、途中の Value は
-            // 次の cons の安全点（GC）から守るためその場で根に積む。
-            let mark = vm.roots.mark();
-            let mut result = Value::NIL;
-            for item in items.iter().rev() {
-                let v = sexp_to_value(vm, item)?;
-                vm.roots.push_value(v);
-                result = vm.cons(v, result);
-                vm.roots.push_value(result);
-            }
-            vm.roots.truncate(mark);
-            Ok(result)
-        }
-        Sexp::Dotted(items, tail) => {
-            let mark = vm.roots.mark();
-            let mut result = sexp_to_value(vm, tail)?;
-            vm.roots.push_value(result);
-            for item in items.iter().rev() {
-                let v = sexp_to_value(vm, item)?;
-                vm.roots.push_value(v);
-                result = vm.cons(v, result);
-                vm.roots.push_value(result);
-            }
-            vm.roots.truncate(mark);
-            Ok(result)
-        }
-        Sexp::Backquote(inner) => {
-            let code = expand_backquote(inner)?;
-            sexp_to_value(vm, &code)
-        }
-        Sexp::Comma(_) | Sexp::CommaAt(_) => {
-            Err("`,`/`,@` はバッククォートの外では使えない".to_string())
-        }
-        other => Err(format!("この構文はまだ評価器に対応していない: {other:?}")),
-    }
+    chiba_lisp_core::sexp::sexp_to_value_with(vm, sexp, &expand_backquote)
 }
 
 /// バッククォート `` `x `` の中身を、評価すると元のデータ構造を再構築する
@@ -134,44 +67,6 @@ fn expand_backquote_seq(items: &[Sexp], tail: Option<&Sexp>) -> Result<Sexp, Str
 mod tests {
     use super::*;
     use chiba_lisp_core::eval::list_to_vec;
-
-    #[test]
-    fn symbols_are_interned_into_cl_user() {
-        let mut vm = chiba_lisp_core::boot::make_vm();
-        let v = sexp_to_value(&mut vm, &Sexp::Symbol("FOO".to_string())).unwrap();
-        let Value::Symbol(s) = v else {
-            panic!("Symbol のはず")
-        };
-        assert_eq!(vm.heap.symbol(s).package, Some(PackageId::CL_USER));
-    }
-
-    #[test]
-    fn keywords_are_self_evaluating() {
-        let mut vm = chiba_lisp_core::boot::make_vm();
-        let v = sexp_to_value(&mut vm, &Sexp::Keyword("KW".to_string())).unwrap();
-        let Value::Symbol(s) = v else {
-            panic!("Symbol のはず")
-        };
-        assert!(vm.heap.symbol(s).constant);
-    }
-
-    #[test]
-    fn lists_convert_to_cons_chains() {
-        let mut vm = chiba_lisp_core::boot::make_vm();
-        let sexp = Sexp::List(vec![Sexp::Int(1), Sexp::Int(2), Sexp::Int(3)]);
-        let v = sexp_to_value(&mut vm, &sexp).unwrap();
-        let items = list_to_vec(&mut vm, v).unwrap();
-        assert_eq!(items.len(), 3);
-        assert!(matches!(items[0], Value::Fixnum(1)));
-        assert!(matches!(items[2], Value::Fixnum(3)));
-    }
-
-    #[test]
-    fn unsupported_syntax_is_a_clear_error() {
-        let mut vm = chiba_lisp_core::boot::make_vm();
-        let sexp = Sexp::Vector(vec![Sexp::Int(1)]);
-        assert!(sexp_to_value(&mut vm, &sexp).is_err());
-    }
 
     /// バッククォート展開はコード（`cons`/`append` の呼び出し列）を作るだけ
     /// なので、`cons`/`append` が実際に使える `runtime::boot()` の `Vm` で

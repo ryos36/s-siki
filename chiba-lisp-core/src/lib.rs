@@ -10,6 +10,7 @@ pub mod gc;
 pub mod heap;
 pub mod object;
 pub mod package;
+pub mod sexp;
 pub mod special_op;
 pub mod symbol;
 pub mod value;

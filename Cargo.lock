@@ -53,6 +53,9 @@ dependencies = [
 [[package]]
 name = "chiba-lisp-core"
 version = "0.0.1"
+dependencies = [
+ "chiba-s-siki",
+]
 
 [[package]]
 name = "chiba-s-siki"

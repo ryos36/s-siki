@@ -17,11 +17,12 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
   - `src/lib.rs` … 公開 API `read`/`read_with`/`read_all`/`print` ＋ エラーの S式化
 - `chiba-lisp-core/` … 評価器のランタイム中核（lib crate, import 名 `chiba_lisp_core`）。言語仕様（特殊形式・組み込み関数）は持たない
   - `src/value.rs` `src/cons.rs` `src/object.rs` `src/symbol.rs` `src/package.rs` `src/env.rs` `src/function.rs` `src/values.rs` `src/control.rs` … 値・ヒープ・シンボル・パッケージ・環境・関数・多値・非局所脱出の型
+  - `src/sexp.rs` … chiba-s-siki の `Sexp` と `Value` の相互変換（`Value` から `Sexp` は今はアトムだけ）。chiba-lisp-core は chiba-s-siki に依存する
   - `src/gc/` … GC。値は arena（添字参照）に置き、根はシャドースタック（`RootStack`）で明示管理。安全点は Alloc と EvalStep の2種類のみ。mark-sweep（cons・object・env の3アリーナ）。`gc-stress` フィーチャで全安全点に全 GC + 検証を強制できる
   - `src/eval.rs` … eval/apply の骨格。`vm.specials`（`SpecialTable`）を通じて chiba-lisp が特殊形式を注入する
   - `src/boot.rs` … `COMMON-LISP`/`KEYWORD`/`COMMON-LISP-USER` の3パッケージと `NIL`/`T`/25個の特殊形式シンボルを揃えた `Vm` を作る
 - `chiba-lisp/` … lisp 本体（lib + bin、実行ファイル名 `cbcl`）。特殊形式の実装・組み込み関数・S式との橋渡しを持つ
-  - `src/bridge.rs` … chiba-s-siki の `Sexp` を chiba-lisp-core の `Value` に変換（インターン）
+  - `src/bridge.rs` … 逆引用符の展開。展開する関数を chiba-lisp-core の `Sexp` から `Value` への変換に渡す
   - `src/special.rs` … 特殊形式の実装（quote/if/progn/setq/function/let/let\*/block/return-from/tagbody/go/catch/throw/unwind-protect）
   - `src/numeric.rs` `src/builtins.rs` … 組み込み関数
   - `src/printer.rs` … `Value` を文字列に変換
