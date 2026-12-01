@@ -13,7 +13,6 @@
 - **eval（評価器）**: `chiba-lisp-core`（値・ヒープ・GC・シンボル・パッケージ・環境・制御の型）＋ `chiba-lisp`（特殊形式・組み込み関数・橋渡し）の2層構成。PAIP の25個の特殊形式が揃った: `quote` `function` `setq` `if` `block` `return-from` `tagbody` `go` `catch` `throw` `let` `let*` `symbol-macrolet` `flet` `labels` `macrolet` `multiple-value-call` `multiple-value-prog1` `progn` `progv` `unwind-protect` `locally` `the` `load-time-value` `eval-when`。加えて `defun`/`defmacro`（再帰・マクロ展開）、`handler-bind`/`handler-case`（コンディション処理。`restart-case` は未対応）、演算子位置の `(lambda ...)` 即時呼び出しに対応。
   - ラムダリストは `&optional`（デフォルト値・supplied-p）/`&rest`/`&key`（未知キーワード拒否）まで対応。
   - `flet`/`labels`/`macrolet` はレキシカルな関数の名前空間（`Env.functions`）を使う。`symbol-macrolet` は変数と同じ環境チェーンを1段ずつ揃って辿るので、内側の `let` が外側のシンボルマクロを正しく隠す。
-  - `handler-bind`/`handler-case` は ANSI では特殊形式ではなくマクロだが、defmacro で書ける prelude 機構がまだ無いので、`defun`/`defmacro` と同じく特殊形式と同じ形で chiba-lisp から注入している（`chiba-lisp/src/operators.rs`）。
   - 非局所脱出は `Vm::exits` で動的な有効性を判定する（block/tagbody を抜けた後にクロージャ越しに参照すると control-error）。special_op は立っているが実体が未登録の特殊形式を書くと、panic ではなく PROGRAM-ERROR がシグナルされる。
   - 逆引用符: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開する。`,@` の展開には組み込み関数 `append`（2引数版のみ）を使う。
   - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
@@ -92,7 +91,6 @@
 - **循環したリストの表示**: 表示すると止まらない。
 - **`*package*`（現在のパッケージ）が無い**: `Value` から `Sexp` への変換は、シンボルを修飾するかどうかを `COMMON-LISP-USER` から見えるかで決めている。`*package*` を入れるときに、この変換と、`Sexp` から `Value` への変換（無印のシンボルの intern 先）を見直す。
 - **演算子の位置の `lambda` の判定**: 名前だけを比べているので、`(:lambda ...)` も `lambda` として動く。
-- **文書の出力例の照合**: `chiba-lisp/README.md` と、`docs/manual/` のうち `tests/manual_examples.rs` が検証していない例を、自動で照合する仕組みが無い（手で実行する `tools/doccheck.py` はある。「やるべきこと」の 12）。
 
 ## 懸念・注意
 

@@ -37,7 +37,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 
 - `docs/design/` … 設計方針と、その経緯の記録
   - `sexp-value-interface.md` … chiba-lisp-core と chiba-s-siki の相互 I/F、各 crate の立ち位置
-  - `crate-boundary-refactor.md` … crate 間の関係を見直した経緯（2026-12-01）。合意した事項、選ばなかった案、先送りしたもの
+  - `crate-boundary-refactor.md` … crate 間の関係を見直した経緯（2026-12-01）。リファクタリング前の形、合意した事項とその理由、選ばなかった案、先送りしたもの
 - `docs/internal/adr/` … 個別の判断の記録（ADR）
 - `docs/manual/` … `cbcl` の使い方説明書
 - `docs/reference/` … 特殊形式・組み込み関数・コンディション・reader 構文の一覧

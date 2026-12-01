@@ -4,7 +4,7 @@
 
 2026-12-01 に行った、3 つの crate（chiba-s-siki、chiba-lisp-core、chiba-lisp）の関係の見直しについて、発端、分かった事実、合意した事項、選ばなかった案、先送りしたものを記録する。
 
-`Sexp` と `Value` の境目の今の形は [sexp-value-interface.md](sexp-value-interface.md) に、先送りしたものの一覧は [TODO.md](../../TODO.md) に置く。
+`Sexp` と `Value` の境目の今の形（リファクタリング後）は [sexp-value-interface.md](sexp-value-interface.md) に、先送りしたものの一覧は [TODO.md](../../TODO.md) に置く。
 
 ## 発端
 
@@ -28,6 +28,33 @@ crate の関係は 3 つあり、それぞれに崩れがあった。
 - 4 つの関数は、特殊形式を注入する受け取り口（`SpecialFn`: vm、未評価の引数フォーム、環境を受け取る）と同じ形をしている。
 - 4 つが使っている chiba-lisp-core の機能（ハンドラの積み上げ、非局所脱出の登録、クロージャの生成など）は、すべて `pub` である。
 - 注入できなかった理由は、注入の表（`SpecialTable`）が ANSI の 25 個の特殊形式の enum（`SpecialOp`）を添字にした閉じた配列で、それ以外の名前を登録できないことだけだった。
+
+### リファクタリング前の各 crate
+
+| crate | 公開版（2026-12-01 時点） | 持っているもの | 依存先 |
+|---|---|---|---|
+| chiba-s-siki | 0.4.0 | 文字列と `Sexp` の相互変換（`read`/`read_all`/`print`）、reader の設定 | chumsky 0.13 |
+| chiba-lisp-core | 0.0.1（内部用と宣言） | 内部形式の `Value`、ヒープ、GC、シンボル、パッケージ、環境、`eval`/`apply` の骨格 | なし |
+| chiba-lisp | 0.1.0 | 特殊形式、組み込み関数、`Sexp` から `Value` への変換（`src/bridge.rs`）、`Value` の printer（`src/printer.rs`）、REPL `cbcl` | chiba-s-siki、chiba-lisp-core（chiba-s-siki を通じて chumsky も入る） |
+
+依存先は各 crate の `Cargo.toml` の `[dependencies]` に書かれたもの（間接的な依存は括弧内に注記）。chiba-lisp-core を chiba-s-siki に依存させると、chiba-lisp-core にも chumsky が間接的に入る。
+
+### リファクタリング前の、REPL で式を 1 つ評価するときの流れ
+
+```
+文字列 → [chiba-s-siki: read] → Sexp
+       → [chiba-lisp: bridge.rs] → Value
+       → [chiba-lisp-core: eval] → Value
+       → [chiba-lisp: printer.rs] → 文字列
+```
+
+### リファクタリング前の設計判断の記録
+
+ADR は無く、コミットメッセージと crate の説明にだけ記録がある。
+
+- GC が守るべき約束事を chiba-lisp-core の中だけに閉じ込め、単体で検証できるようにする（`0704ab6`）
+- 特殊形式の実体は chiba-lisp が起動時に注入する。chiba-lisp-core は言語仕様を持たない（`985aa60`）
+- chiba-lisp-core は内部用であり、外部からの直接利用は想定しない（`Cargo.toml`、README、説明書の第 15 章）
 
 ## 合意した事項
 
@@ -81,12 +108,12 @@ crate の関係は 3 つあり、それぞれに崩れがあった。
 - chiba-lisp-core の位置づけ（内部用のままか、外部から使う土台か）。今回の境目の整理の後に決める
 - `Value` から `Sexp` への cons の変換と、共有構造の扱い
 - `*print-circle*` 相当と、循環したリストの表示
-- `*package*`（現在のパッケージ）。`Value` から `Sexp` への変換は、シンボルを修飾するかどうかを `COMMON-LISP-USER` から見えるかで決めている。`*package*` を入れるときに見直す
+- `*package*`（現在のパッケージ）
 - `Sexp` のまま `car`、`mapcar` などで操作する関数の置き場所
 
 ## 利用側のアプリの扱い
 
-設計の理由に、特定の利用側アプリの名前を書かない。「こういう使い方をするアプリがあるかもしれない」という想定は理由にしてよいが、名前を出さず、想定であることが分かるように書く（CLAUDE.md の「特定のアプリを前提にしない」）。
+このときに、特定の利用側アプリの名前を設計の理由に書かないという規則を決めた。規則の本文は CLAUDE.md の「特定のアプリを前提にしない」にある。
 
 ## 実施結果（2026-12-01）
 
