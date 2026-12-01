@@ -21,7 +21,7 @@ cbcl> (fact 5)
 cbcl> (defun f (a b) (+ a b))
 F
 cbcl> (f 1)
-;; エラー: (:PROGRAM-ERROR ...)
+;; エラー: (:PROGRAM-ERROR #<FUNCTION F>)
 ```
 
 ## lambda

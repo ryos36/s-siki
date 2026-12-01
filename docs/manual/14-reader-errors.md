@@ -4,7 +4,7 @@
 
 ```
 cbcl> #t
-(:error :span (1 2) :line 1 :col 2 :found "t" :expected ("|" "digit" "x" "X" "b" "B" "o" "O" "'" ":" "(" "\"))
+(:error :span (1 2) :line 1 :col 2 :found "t" :expected ("|" "digit" "x" "X" "b" "B" "o" "O" "'" ":" "(" "\\"))
 ```
 
 各項目の意味:
@@ -15,6 +15,9 @@ cbcl> #t
 | `:line` `:col` | 1始まりの行・列。`:span` の開始位置から算出 |
 | `:found` | 実際に見つかった文字。入力が途中で尽きていれば `nil` |
 | `:expected` | そこで許される候補の一覧。chumsky の内部表示のままで英語 |
+
+`:expected` の候補は文字列として印字されるので、バックスラッシュ 1 文字の候補は、文字列の中の
+エスケープを付けて `"\\"` と表示される（上の例の最後の候補）。
 
 ## `:found nil` は「入力の途中で尽きた」の意味
 
