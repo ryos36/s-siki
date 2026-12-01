@@ -10,8 +10,8 @@
 //!
 //! 大文字小文字変換・C 風基数リテラルの可否・ベクタ/文字/逆引用符の可否は
 //! [`ReaderConfig`] で切り替えられる。既定（[`ReaderConfig::ansi`]）は
-//! ANSI Common Lisp 準拠寄り。設定ファイルなど、Lisp のプログラム以外の
-//! データを S式として読む用途には [`ReaderConfig::tools`] を使う。
+//! ANSI Common Lisp 準拠寄り。大文字・小文字を変換しない、C 風の基数を受け付ける
+//! などの読み方が要るときは [`ReaderConfig::tools`] を使う。
 
 use chumsky::prelude::*;
 
@@ -745,8 +745,10 @@ mod tests {
 
     #[test]
     fn keyword_with_dot() {
-        // 設定ファイルでは `(:version :0.1)` のように、ドットを含む
-        // keyword をバージョン番号として使うことがある。
+        // `:0.1` のように、パッケージ記号の後ろが数値の形のトークンは、CLHS では
+        // 未規定（2.3.5 の図 2-17 で undefined、2.3.1.1 で unspecified）。
+        // chiba-s-siki は 0.2.0 から keyword（名前 "0.1"）として読んでいる。
+        // SBCL 2.4.7 と CLISP 2.49.93 も同じ読み方をする（2026-12-01 に確認）。
         assert_eq!(
             parse("(:version :0.1)"),
             Sexp::List(vec![

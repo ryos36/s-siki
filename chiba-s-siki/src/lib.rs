@@ -164,8 +164,9 @@ mod tests {
     }
 
     #[test]
-    fn tools_config_keeps_0_2_0_like_behavior() {
-        // 設定ファイル読み取り用途: 大文字変換しない、C風基数リテラルを許す。
+    fn tools_config_differs_from_ansi_in_three_points() {
+        // tools() は ansi() と 3 点だけが違う: 大文字変換しない、C風基数リテラルを
+        // 許す、ベクタ・文字・逆引用符を受け付けない。
         assert_eq!(
             read_with("foo", ReaderConfig::tools()),
             Ok(Sexp::Symbol("foo".to_string()))

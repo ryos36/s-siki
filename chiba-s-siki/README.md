@@ -38,8 +38,10 @@ match read("#t") {
 
 既定の `read`/`read_with` は `ReaderConfig::ansi()`（ANSI Common Lisp 準拠寄り: シンボルを
 大文字化、`#x`/`#b`/`#o` は Common Lisp 風のみ、ベクタ・文字・逆引用符を受理）を使う。
-設定ファイル読み取りのような別用途には `ReaderConfig::tools()`（大文字変換なし、C 風の
-`0x`/`0b`/`0o` を許す、ベクタ・文字・逆引用符は無効）を使う。
+`ReaderConfig::tools()` は、`ansi()` と 3 点（大文字変換なし、C 風の `0x`/`0b`/`0o` を許す、
+ベクタ・文字・逆引用符は無効）だけが違う設定。0.3.0 で既定を ANSI 準拠に変えたときに、0.2.0 の
+読み方のうちこの 3 点を残すために作り、今後も残す。その他の部分は 0.3.0 以降の読み方なので、
+0.2.0 と読み方が違う入力がある（`ReaderConfig::tools` の説明の「0.2.0 との違い」を参照）。
 
 ```rust
 use chiba_s_siki::{read_with, ReaderConfig};

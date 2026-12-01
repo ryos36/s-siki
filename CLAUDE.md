@@ -12,7 +12,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - `chiba-s-siki/` … S式ライブラリ（lib crate, import 名 `chiba_s_siki`）。**構文だけ**を担当し、意味づけ（シンボルのインターン等）はしない
   - `src/ast.rs` … `Sexp` 型（`#[non_exhaustive]`。Nil/Symbol/Keyword/Qualified/Uninterned/Int/Float/Str/Char/List/Dotted/Vector/Backquote/Comma/CommaAt）
   - `src/reader.rs` … 文字列を Sexp に変換（chumsky 0.13 でリスト・文字列等の構造を、トークン蓄積+解釈でシンボル・数値等を読む）
-  - `src/config.rs` … `ReaderConfig`/`ReadtableCase`（既定は ANSI 準拠。`tools()` は設定ファイルなど Lisp のプログラム以外のデータを読む用途）
+  - `src/config.rs` … `ReaderConfig`/`ReadtableCase`（既定は ANSI 準拠。`tools()` は `ansi()` と 3 点（大文字・小文字、C 風基数、ベクタ・文字・逆引用符）だけが違う設定で、恒久的に残す。0.2.0 との違いは `tools()` の rustdoc に書いてある）
   - `src/printer.rs` … Sexp を文字列に変換（Common Lisp 風）
   - `src/lib.rs` … 公開 API `read`/`read_with`/`read_all`/`print` ＋ エラーの S式化
 - `chiba-lisp-core/` … 評価器のランタイム中核（lib crate, import 名 `chiba_lisp_core`）。言語仕様（特殊形式・組み込み関数）は持たない
@@ -57,7 +57,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` はパースエラー。`#(`（ベクタ）と `#\`（文字）は Scheme 固有ではなく ANSI Common Lisp の標準構文（CLHS 2.4.8.3 / 2.4.8.5）なので、既定（`ReaderConfig::ansi`）では受理する。
 - **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))`。`:line`/`:col` は1始まりで `:span` の開始位置から算出。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
 - crate 間は path と version の両方を指定して依存する（3 crate とも crates.io に公開済み）。
-- **特定のアプリを前提にしない**: 設計の理由やコメント・文書に、特定の利用側アプリの名前を書かない。「こういう使い方をするアプリがあるかもしれない」という想定は理由にしてよいが、名前を出さず用途だけで書く（例: 「設定ファイルなど、Lisp のプログラム以外のデータを読む用途」）。
+- **特定のアプリを前提にしない**: 設計の理由やコメント・文書に、特定の利用側アプリの名前を書かない。「こういう使い方をするアプリがあるかもしれない」という想定は理由にしてよいが、名前を出さず用途だけで書き、想定であることを明記する（「〜という用途を想定している」）。実在する利用者がいるように読めると、仕様を変えるときに確認先を探すことになる。想定だと分かっていれば、想定し直すだけで済む。実際の理由（互換性など）があるときは、想定ではなくその理由を書く。
 
 ## 注意点
 
