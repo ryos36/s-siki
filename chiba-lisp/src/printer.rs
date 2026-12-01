@@ -2,11 +2,11 @@
 //!
 //! リストは cons をたどってここで組み立てる。リストの中に、関数オブジェクトの
 //! ような `Sexp` にできない値が入りうるため、値全体を先に `Sexp` にする形には
-//! しない。アトムの表記の規則は chiba-s-siki の `print` に任せる
+//! しない。アトムの表記の規則（`NIL` の書き方、シンボルのエスケープ、
+//! 大文字・小文字を含む）は chiba-s-siki の `print` に任せる
 //! （`chiba_lisp_core::sexp::value_to_sexp` で `Sexp` にしてから印字する）。
-//!
-//! 例外として、`NIL` は `NIL` とここで出す（chiba-s-siki の `print` は `nil` と
-//! 出すため。大文字・小文字の扱いは TODO.md の「大文字・小文字の扱いとシンボルのエスケープ表示」）。
+//! cbcl の reader と printer の設定は、どちらも chiba-s-siki の既定
+//! （readtable-case が `:upcase`、`*print-case*` が `:upcase`）に固定している。
 
 use chiba_lisp_core::object::Object;
 use chiba_lisp_core::sexp::value_to_sexp;
@@ -14,17 +14,13 @@ use chiba_lisp_core::value::Value;
 use chiba_lisp_core::vm::Vm;
 
 pub fn print(vm: &Vm, v: Value) -> String {
-    if v.is_nil() {
-        return "NIL".to_string();
-    }
     match v {
         Value::Cons(_) => print_list(vm, v),
         Value::Object(oid) => match vm.heap.object(oid) {
+            // 関数の名前も、シンボルとして chiba-s-siki の `print` で書く
+            // （小文字を含む名前は `#<FUNCTION |foo|>` になる。SBCL 2.4.7 と同じ）。
             Object::Function(f) => match f.name {
-                Some(n) => format!(
-                    "#<FUNCTION {}>",
-                    vm.heap.symbol(n).name.iter().collect::<String>()
-                ),
+                Some(n) => format!("#<FUNCTION {}>", print_atom(vm, Value::Symbol(n))),
                 None => "#<FUNCTION (anonymous)>".to_string(),
             },
             Object::Str(_) => print_atom(vm, v),
@@ -142,11 +138,10 @@ mod tests {
 
     // ---- CLHS 22.1.3 Default Print-Object Methods から決めた期待値 ----
     //
-    // 前提: cbcl にはまだ readtable-case と *print-case* の設定が無い（reader は
-    // 大文字に変換し、printer は名前のまま出す）。期待値は「readtable-case が
-    // :upcase、*print-case* が :upcase、*print-escape* と *print-gensym* が真、
-    // *package* が COMMON-LISP-USER」の状態に相当するものとして決めた。
-    // 大文字・小文字の設定を入れるときは、ここの期待値を見直す（TODO.md）。
+    // 前提: cbcl の reader と printer の設定は chiba-s-siki の既定に固定している。
+    // 期待値は「readtable-case が :upcase、*print-case* が :upcase、*print-escape*
+    // と *print-gensym* が真、*package* が COMMON-LISP-USER」の状態のもの。
+    // Lisp から設定を変えられるようにするときは、ここの期待値を見直す（TODO.md）。
 
     #[test]
     fn characters_with_names_print_by_name() {
@@ -202,16 +197,17 @@ mod tests {
     }
 
     #[test]
-    fn lowercase_symbol_name_is_not_escaped_yet() {
+    fn lowercase_symbol_name_is_escaped() {
         // CLHS 22.1.3.3 Printing Symbols は、*print-escape* が真のとき、同じ
         // readtable で読み直して同じシンボルに戻るように、\ か |...| でエスケープ
         // して出すと定めている。readtable-case が :upcase のとき、小文字を含む名前は
-        // そのままでは大文字に変換されて別のシンボルになるので、|foo| のように
-        // エスケープして出すことになる。エスケープ表示は先送り
-        // （TODO.md）なので、今の出力 foo を記録する。
+        // そのままでは大文字に変換されて別のシンボルになるので、|foo| と出す
+        // （SBCL 2.4.7 も同じ）。
         let mut vm = vm();
         let s = vm.intern_str("foo", PackageId::CL_USER);
-        assert_eq!(print(&vm, Value::Symbol(s)), "foo");
+        assert_eq!(print(&vm, Value::Symbol(s)), "|foo|");
+        let k = vm.intern_str("foo", PackageId::KEYWORD);
+        assert_eq!(print(&vm, Value::Symbol(k)), ":|foo|");
     }
 
     #[test]
