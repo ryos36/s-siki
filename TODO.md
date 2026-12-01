@@ -19,7 +19,7 @@
   - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
 - **GC**: mark-sweep。cons・object・env の3アリーナは mark 済みでない `Live` セルを sweep で解放し、再利用リストに積む。symbol は intern 済みなら常に生存扱いという簡略化があるため sweep の対象外（gensym した uninterned シンボルだけが理論上の対象だが見送っている）。`gc-stress` フィーチャで全安全点に全 GC を強制できる。
 - **テスト**: `cargo test --workspace` で 272 件（doc テストを除く。chiba-s-siki 52・chiba-lisp-core 98・chiba-lisp 122。chiba-lisp の内訳は単体 101、説明書検証用 `tests/manual_examples.rs` 10、逆引用符の挙動の記録 `tests/backquote_behavior.rs` 7、演算子のシンボルの一致 `tests/operator_symbol_match.rs` 4）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
-- **crate 間の関係の見直し**（2026-12-01、ブランチ `refactor/crate-boundary`。経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md)）: chiba-lisp-core が chiba-s-siki に依存し、`Sexp` と `Value` の相互変換（`src/sexp.rs`。`Value` から `Sexp` は今はアトムだけ）を持つ。`defun`/`defmacro`/`handler-bind`/`handler-case` は chiba-lisp が COMMON-LISP のシンボルで注入する（`src/operators.rs`）。値の表記の規則は chiba-s-siki の `print` に一本化し、`#\Space`、`#:FOO`、`COMMON-LISP::ZZZ` のように表示する（`NIL` は除く）。
+- **crate 間の関係の見直し**（2026-12-01、main に取り込み済み。経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md)）: chiba-lisp-core が chiba-s-siki に依存し、`Sexp` と `Value` の相互変換（`src/sexp.rs`。`Value` から `Sexp` は今はアトムだけ）を持つ。`defun`/`defmacro`/`handler-bind`/`handler-case` は chiba-lisp が COMMON-LISP のシンボルで注入する（`src/operators.rs`）。値の表記の規則は chiba-s-siki の `print` に一本化し、`#\Space`、`#:FOO`、`COMMON-LISP::ZZZ` のように表示する（`NIL` は除く）。
 - **配布**: 3 crate を crates.io に公開済み（2026-08-07）。chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`。
 
 ## やるべきこと（優先順位）
@@ -29,7 +29,7 @@
 
 ### A. すぐ行うこと（作業の土台・小さな修正）
 
-1. **ブランチ `refactor/crate-boundary` を main に取り込み、push する**: 2026-12-01 のコミット（crate 間の関係の見直し、文書の整理、この優先順位の記録）は、まだローカルのブランチにしか無い。マージと push はユーザが判断する。
+1. **main を push する**: 2026-12-01 のコミット（crate 間の関係の見直し、文書の整理、この優先順位の記録）は main に取り込んだが、まだ push していない。push はユーザが判断する。
 2. **説明書の記載と実際の出力の食い違い 3 例を直す**: 第 4 章 `#(1 2 3)`（`Vector([...])` と省略）、第 7 章 `(f 1)`（`(:PROGRAM-ERROR ...)` と省略）、第 14 章 `#t`（`:expected` の最後の候補が `"\"` ではなく正しくは `"\\"`）。省略をやめるか、省略であることを明記する。
 3. **匿名のアプリを「想定」と明記する書き換え**（「先送りしたもの」の最後の項目）。
 
@@ -81,7 +81,7 @@
 
 運用上の懸念（2026-12-01）:
 
-- **作業がローカルにしか無い**: ブランチ `refactor/crate-boundary` のコミットは push していない。ディスクの故障などで失われうる（「やるべきこと」の 1）。
+- **作業がローカルにしか無い**: 2026-12-01 のコミットは main に取り込んだが push していない。ディスクの故障などで失われうる（「やるべきこと」の 1）。
 - **公開済みの版と、リポジトリの出力が違う**: crates.io の chiba-lisp 0.1.0 の説明書・README は、表示の変更（`#\Space`、`#:FOO` など）の前の出力のまま。次の公開までは、公開版の利用者とリポジトリの説明書で表示が違う。
 - **TODO.md の「達成済み」の節**: 「TODO.md には TODO だけを書く」という規則と合っていない。置き場所（README、docs/ など）を決めて移すかどうかは未決。
 - **やるべきことの優先順位は agent の提案**: 2026-12-01 に依存関係から並べたもので、確認を受けていない。

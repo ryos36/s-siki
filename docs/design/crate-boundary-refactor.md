@@ -89,7 +89,7 @@ crate の関係は 3 つあり、それぞれに崩れがあった。
 
 ## 実施結果（2026-12-01）
 
-ブランチ `refactor/crate-boundary` に次のコミットを積んだ。
+ブランチ `refactor/crate-boundary` に次のコミットを積み、main に取り込んだ（fast-forward）。
 
 1. `docs: 特定の利用側アプリの名前を外し、chumsky 選定の経緯を ADR にする`
 2. `docs: crate 間の関係を見直した経緯を記録し、先送りしたものを TODO にする`
