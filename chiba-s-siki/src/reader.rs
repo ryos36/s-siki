@@ -265,12 +265,17 @@ fn interpret_token(raw: &[TokenChar], cfg: ReaderConfig, source: &str) -> Result
         if let Some(sexp) = try_number(&literal)? {
             return Ok(sexp);
         }
-        if is_nil_name(&literal) {
-            return Ok(Sexp::Nil);
-        }
     }
 
-    Ok(Sexp::Symbol(apply_case(raw, cfg)))
+    // NIL かどうかは、大文字・小文字の変換をした後の名前で決める。エスケープの
+    // 有無は問わない（`|NIL|` も NIL）。そのため readtable-case が :upcase なら
+    // `nil` も NIL だが、:downcase と :preserve では `nil` は NIL ではない別の
+    // シンボルになる（SBCL 2.4.7 と同じ）。
+    let name = apply_case(raw, cfg);
+    if name == NIL_NAME {
+        return Ok(Sexp::Nil);
+    }
+    Ok(Sexp::Symbol(name))
 }
 
 /// パッケージ修飾子（無エスケープの `:` の並び）を含むトークンの解釈。
@@ -354,10 +359,8 @@ fn apply_case(raw: &[TokenChar], cfg: ReaderConfig) -> String {
         .collect()
 }
 
-/// "nil" と大小無視で一致するか（`Sexp::Nil` に正規化する判定）。
-fn is_nil_name(s: &str) -> bool {
-    s.eq_ignore_ascii_case("nil")
-}
+/// NIL の名前。読んだシンボルの名前がこれなら `Sexp::Nil` にする。
+pub(crate) const NIL_NAME: &str = "NIL";
 
 /// 10進の整数・浮動小数として解釈できるか試す。トークン全体を数として
 /// 消費しきれなければ `Ok(None)`（呼び出し側はシンボルへフォールバックする）。
@@ -907,6 +910,25 @@ mod tests {
         assert_eq!(parse("t"), sym("T")); // t は普通のシンボル
         assert_eq!(parse(":kw"), Sexp::Keyword("KW".to_string()));
         assert_eq!(parse(r#""ab""#), Sexp::Str("ab".to_string()));
+    }
+
+    #[test]
+    fn nil_is_decided_after_case_conversion() {
+        // 変換の後の名前が NIL なら、エスケープの有無を問わず NIL（SBCL 2.4.7 と同じ）。
+        assert_eq!(parse("|NIL|"), Sexp::Nil);
+        assert_eq!(parse(r"N\IL"), Sexp::Nil);
+        assert_eq!(parse("|nil|"), sym("nil"));
+        let with_case = |case: ReadtableCase| ReaderConfig {
+            case,
+            ..ReaderConfig::ansi()
+        };
+        assert_eq!(parse_with("NIL", with_case(ReadtableCase::Downcase)), sym("nil"));
+        assert_eq!(parse_with("nil", with_case(ReadtableCase::Downcase)), sym("nil"));
+        assert_eq!(parse_with("|NIL|", with_case(ReadtableCase::Downcase)), Sexp::Nil);
+        assert_eq!(parse_with("nil", with_case(ReadtableCase::Invert)), Sexp::Nil);
+        assert_eq!(parse_with("NIL", with_case(ReadtableCase::Invert)), sym("nil"));
+        assert_eq!(parse_with("nil", ReaderConfig::tools()), sym("nil"));
+        assert_eq!(parse_with("NIL", ReaderConfig::tools()), Sexp::Nil);
     }
 
     #[test]
