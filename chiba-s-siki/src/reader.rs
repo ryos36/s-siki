@@ -349,7 +349,9 @@ fn interpret_char_name(name: &str) -> Result<char, String> {
         "BACKSPACE" => Ok('\u{8}'),
         "PAGE" => Ok('\u{c}'),
         "RUBOUT" | "DELETE" => Ok('\u{7f}'),
-        "NULL" => Ok('\0'),
+        // NUL 文字は CLHS 13.1.7 の標準・半標準の名前には無い。SBCL 2.4.7 は
+        // Nul と印字し、Nul と Null の両方を読むので、それに合わせる。
+        "NUL" | "NULL" => Ok('\0'),
         _ => Err(format!("未知の文字名: {name}")),
     }
 }

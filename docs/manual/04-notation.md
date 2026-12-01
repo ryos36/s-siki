@@ -52,7 +52,7 @@ cbcl> #\Space
 空白は名前（`Space`）を持つが、目に見える文字（graphic な文字）なので、印字では名前を使わず
 文字そのものを書く（CLHS 22.1.3.2。SBCL も同じ）。
 
-文字名は `Space` `Newline` `Linefeed` `Tab` `Return` `Backspace` `Page` `Rubout` `Delete` `Null`
+文字名は `Space` `Newline` `Linefeed` `Tab` `Return` `Backspace` `Page` `Rubout` `Delete` `Nul` `Null`
 が使える（大小文字は無視）。
 
 ## キーワードと非インターンシンボル

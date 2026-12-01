@@ -61,7 +61,10 @@ fn char_name(c: char) -> String {
         '\u{8}' => "Backspace".to_string(),
         '\u{c}' => "Page".to_string(),
         '\u{7f}' => "Rubout".to_string(),
-        '\0' => "Null".to_string(),
+        // CLHS 13.1.7 の名前には無い文字。SBCL 2.4.7 の印字（#\Nul）に合わせる
+        // （CLAUDE.md の「CLHS が処理系ごとに違ってよいとしている箇所は SBCL に
+        // 合わせる」）。
+        '\0' => "Nul".to_string(),
         c => c.to_string(),
     }
 }
@@ -136,5 +139,13 @@ mod tests {
         // graphic でない文字は名前で書く。
         assert_eq!(to_string(&Sexp::Char('\n')), "#\\Newline");
         assert_eq!(to_string(&Sexp::Char('\t')), "#\\Tab");
+    }
+
+    #[test]
+    fn nul_prints_as_nul_and_reads_back() {
+        // SBCL 2.4.7 と同じく #\Nul と印字し、#\Nul と #\Null の両方を読む。
+        assert_eq!(to_string(&Sexp::Char('\0')), "#\\Nul");
+        assert_eq!(crate::read("#\\Nul").unwrap(), Sexp::Char('\0'));
+        assert_eq!(crate::read("#\\Null").unwrap(), Sexp::Char('\0'));
     }
 }
