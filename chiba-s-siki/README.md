@@ -26,9 +26,13 @@ use chiba_s_siki::{read, print};
 match read("#t") {
     Ok(sexp) => { let _ = sexp; }
     Err(err) => println!("{}", print(&err)),
-    // (:error :kind :unexpected-char :span (1 2) :line 1 :col 2 :found "t" :expected (...))
+    // (:ERROR :KIND :UNEXPECTED-CHAR :SPAN (1 2) :LINE 1 :COL 2 :FOUND "t" :EXPECTED (...))
 }
 ```
+
+キーワードの名前は大文字で組み立てる（`Sexp::Keyword("ERROR")` など）。既定の設定で読んだキーワードと
+同じ形なので、`print` で印字して `read` で読み直すと同じ S式に戻る。以下の説明では、読むときに
+大文字に変換される小文字の表記（`:kind` など）で書く。
 
 エラーの種類は `:kind` で示し、種類ごとに持つ項目が違う。
 
@@ -39,7 +43,7 @@ match read("#t") {
   `:text` を持つ（対象が無い誤りでは `:text` を省く）
 
 `:line`/`:col` は1始まりで `:span` の開始位置から算出する。複数のエラーはタグなしのリスト
-`((:error ...) (:error ...) ...)` になる。
+`((:ERROR ...) (:ERROR ...) ...)` になる。
 
 ## 設定を変える
 
@@ -65,9 +69,30 @@ let forms = read_all("(+ 1 2) (+ 3 4)", ReaderConfig::ansi()).expect("read_all")
 assert_eq!(forms.len(), 2);
 ```
 
+## 印字の設定
+
+`print` は `PrinterConfig::ansi()` を使い、印字した文字列を `read` で読み直すと同じ S式に戻るように
+書く。シンボルの名前は大文字で書き（`Sexp::Nil` は `NIL`）、そのままでは同じシンボルに読み戻せない
+名前（小文字を含む名前、数に見える名前、空白を含む名前など）は `|foo|` のように `|...|` で囲む。
+どの名前を囲むか、大文字・小文字をどう書くかは SBCL 2.4.7 に合わせている。
+
+`print_with` には、読み直すときの `ReaderConfig` と、大文字・小文字の書き方（`PrintCase`。Common Lisp の
+`*print-case*` に当たる）を持つ `PrinterConfig` を渡す。`PrinterConfig::tools()` は
+`ReaderConfig::tools()` で読み直す前提の設定で、名前は読んだとおりに出る。
+
+```rust
+use chiba_s_siki::{print, print_with, read, read_with, PrinterConfig, ReaderConfig};
+
+assert_eq!(print(&read("(car nil |foo|)").unwrap()), "(CAR NIL |foo|)");
+
+let sexp = read_with("(foo Bar)", ReaderConfig::tools()).unwrap();
+assert_eq!(print_with(&sexp, PrinterConfig::tools()), "(foo Bar)");
+```
+
 ## Common Lisp 風の構文
 
-- `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル
+- `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。NIL かどうかは大文字・小文字の変換をした後の
+  名前で決める（`|NIL|` も NIL。`ReaderConfig::tools()` では `NIL` だけが NIL で、`nil` は別のシンボル）
 - 数値基数: `#x`/`#b`/`#o`/`#nr`（Common Lisp 風）。出力は常に10進
 - `#(...)`（ベクタ）、`#\a`（文字）、`` ` `` `,` `,@`（逆引用符）— いずれも ANSI Common Lisp の
   標準構文

@@ -4,8 +4,11 @@
 
 ```
 cbcl> #t
-(:error :kind :unexpected-char :span (1 2) :line 1 :col 2 :found "t" :expected ("|" "digit" "x" "X" "b" "B" "o" "O" "'" ":" "(" "\\"))
+(:ERROR :KIND :UNEXPECTED-CHAR :SPAN (1 2) :LINE 1 :COL 2 :FOUND "t" :EXPECTED ("|" "digit" "x" "X" "b" "B" "o" "O" "'" ":" "(" "\\"))
 ```
+
+キーワードは、ほかのシンボルと同じく大文字で表示される。この章の説明では、読むときに大文字に
+変換される小文字の表記（`:kind` など）で書く。
 
 エラーの種類は `:kind` で示す。種類は 3 つあり、種類ごとに持つ項目が違う。
 
@@ -46,7 +49,7 @@ REPL の複数行入力（[2. 導入と起動](02-install-and-run.md)）はこ�
 
 ```
 cbcl> #\Spce
-(:error :kind :invalid :span (0 6) :line 1 :col 1 :reason :unknown-character-name :text "Spce")
+(:ERROR :KIND :INVALID :SPAN (0 6) :LINE 1 :COL 1 :REASON :UNKNOWN-CHARACTER-NAME :TEXT "Spce")
 ```
 
 `:reason` は文言ではなく keyword で返す。エラーの S式はプログラムが読むデータなので、
@@ -73,7 +76,7 @@ cbcl> #\Spce
 1回の `read` で複数の誤りが見つかると、タグの無いリストで返る:
 
 ```
-((:error ...) (:error ...) ...)
+((:ERROR ...) (:ERROR ...) ...)
 ```
 
 閉じていない形の中に検査の誤りがあると、検査の誤りは出ずに `:end-of-input` だけになることがある

@@ -12,7 +12,7 @@
 | `#:foo` | 非インターンシンボル |
 | `pkg:name` | パッケージ修飾（external）。存在するパッケージは `COMMON-LISP`（別名 `CL`）・`KEYWORD`・`COMMON-LISP-USER`（別名 `CL-USER`）の3つだけ |
 | `pkg::name` | パッケージ修飾（internal） |
-| `nil` / `NIL` / `()` | すべて同じ値（偽） |
+| `nil` / `NIL` / `\|NIL\|` / `()` | すべて同じ値（偽）。NIL かどうかは大文字・小文字の変換をした後の名前で決まる |
 | `42` / `-7` | 整数 |
 | `0.75` / `5.` / `.5` | 浮動小数（`5.` は整数を10進で明示する記法として整数 `5` になる） |
 | `1.5e3` / `1d2` / `2f1` / `1.5s0` / `1L2` | 指数つきの浮動小数。指数の記号 `e` `s` `f` `d` `l`（大文字も可）は、どれも倍精度として読む |
@@ -47,13 +47,15 @@
 `read` が失敗すると、例外ではなく S式が返る:
 
 ```
-(:error :kind :end-of-input    :span (開始 終了) :line 行 :col 列 :expected ("候補" ...))
-(:error :kind :unexpected-char :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))
-(:error :kind :invalid         :span (開始 終了) :line 行 :col 列 :reason :種類 :text "対象")
+(:ERROR :KIND :END-OF-INPUT    :SPAN (開始 終了) :LINE 行 :COL 列 :EXPECTED ("候補" ...))
+(:ERROR :KIND :UNEXPECTED-CHAR :SPAN (開始 終了) :LINE 行 :COL 列 :FOUND "文字" :EXPECTED ("候補" ...))
+(:ERROR :KIND :INVALID         :SPAN (開始 終了) :LINE 行 :COL 列 :REASON :種類 :TEXT "対象")
 ```
+
+- キーワードの名前は大文字。以下では、読むときに大文字に変換される小文字の表記（`:kind` など）で書く
 
 - `:kind` はエラーの種類。`:end-of-input` は入力が途中で尽きた（閉じ括弧待ちなど）、`:unexpected-char` は許されない文字があった、`:invalid` は読んだ後の検査で誤りと分かった
 - `:line`/`:col` は1始まり、`:span` の開始位置から算出
 - `:reason` は誤りの種類の keyword（一覧は [14. 構文エラーの読み方](../manual/14-reader-errors.md)）。`:text` は対象の文字列で、対象が無い誤りでは省く
-- 複数のエラーはタグなしのリスト `((:error ...) (:error ...) ...)` になる
+- 複数のエラーはタグなしのリスト `((:ERROR ...) (:ERROR ...) ...)` になる
 - `:expected` の各候補は chumsky の内部表示（英語のまま）

@@ -15,17 +15,11 @@ push していないコミットは `git log --oneline origin/main..main` で確
 
 ### 順序が決まっているもの（上から順に行う）
 
-1. **大文字・小文字の扱いとシンボルのエスケープ表示**（SBCL にならう）: `readtable-case`、`*print-case*`、`nil` の綴り、`|foo|` の表示をまとめて行う。REPL の出力が変わるので、運用の「次の公開」の前、「prelude 機構」より先に行う。
-   - 既定は SBCL と同じ `:upcase`（CLAUDE.md の「仕様・設計」）。区別するモードは設定で選べるようにする。
-   - API の形: reader の `read`/`read_with` に合わせて、chiba-s-siki に `print_with` を足し、`print` は既定の設定で `print_with` を呼ぶ（既存の `print` の呼び方は変わらない。2026-12-02 に決定）。
-   - 今の状態: chiba-s-siki は `(car nil)` を `(CAR nil)` と印字する（reader は大文字に変換するが、`Sexp::Nil` の綴りは `nil` に固定）。cbcl は `NIL` を chiba-lisp 側で出している。
-   - シンボルのエスケープ表示: `|...|` と `\` によるエスケープを、chiba-s-siki の `print` も cbcl も出さない。`|foo|` と読んだシンボルが `foo` と表示され、読み直すと `FOO` になる（CLHS 22.1.3.3 との食い違い）。
-   - 設定を入れるときは、「`readtable-case` と `*print-case*` が `:upcase`」という前提で書いた printer のテストの期待値を見直す。
-2. **prelude 機構**: Lisp で書いた定義を起動時に読み込む仕組み。これができると、`defun`/`defmacro`/`handler-bind`/`handler-case` をマクロとして書き直せ、`when`/`unless`/`cond` などの標準マクロも足せる。
+1. **prelude 機構**: Lisp で書いた定義を起動時に読み込む仕組み。これができると、`defun`/`defmacro`/`handler-bind`/`handler-case` をマクロとして書き直せ、`when`/`unless`/`cond` などの標準マクロも足せる。
    - `defun` などを特殊形式として実装するときは、同じ内容のマクロ定義も用意する（CLHS 3.1.2.1.2.2）。prelude ができると用意できる。
    - 演算子の位置の `lambda` の判定: 名前だけを比べているので、`(:lambda ...)` も `lambda` として動く。prelude で解消できる。
    - ネストした逆引用符（「言語機能の不足分」）が要るかどうかは、この項目の設計で決まる。`defun` などをマクロとして定義するだけなら普通は要らず、要るのはマクロを生成するマクロを prelude に書く場合。
-3. **コンディションシステムの残り**: `restart-case`/`invoke-restart`。「prelude 機構」の後に行う。prelude ができていればマクロとして書ける部分がある。
+2. **コンディションシステムの残り**: `restart-case`/`invoke-restart`。「prelude 機構」の後に行う。prelude ができていればマクロとして書ける部分がある。
 
 ### その後（必要になった順に行う。項目の並びは順序ではない）
 
@@ -48,13 +42,15 @@ push していないコミットは `git log --oneline origin/main..main` で確
    - ネストした逆引用符（`` ``x ``）。内側の `,`/`,@` がどちらの逆引用符に属するかを深さで区別する必要がある（今はエラー）
 - **`Sexp` を操作する関数の置き場所**: `car`/`mapcar`/`getf` などを `Sexp` に対して使う関数が、3 crate のどれにも無い。`Sexp` を扱う外部の利用者は各自で実装することになる。
 - **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
+- **Lisp から大文字・小文字の設定を変える仕組み**: `*print-case*` と `readtable-case` を Lisp から変えられるようにする。今は chiba-s-siki の設定（`ReaderConfig`、`PrinterConfig`）でだけ選べ、cbcl は既定（`:upcase`）に固定している。special 変数と setf に当たるものが要る。入れるときは `chiba-lisp/src/printer.rs` のテストの前提（コメント）を見直す。
+- **reader の大文字・小文字の変換と空の名前（SBCL との違い）**: (1) 大文字が 1 文字に決まらない文字（`ß` など）を大文字の 1 文字目に変換している（`ß` が `S` になる。SBCL 2.4.7 は変換しない）。(2) 名前が空のキーワード `:||` を読めない（`:` と同じ `:empty-keyword` の誤りになる。SBCL 2.4.7 は読める）。printer は `:||` と書くので、往復しない。詳しくは docs/internal/adr/0003-symbol-case-and-escape.md。
 - **REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
 - **エラーの表示**: REPL は reader のエラーの S式をそのまま表示している。`:reason` から文言を作る仕組みが無い。`:expected` の候補は chumsky の内部表示のままで英語。
 - **多倍長整数**（機能の追加。0.5.0 には入れない）: CLHS では整数の大きさに上限が無く、SBCL は多倍長整数として読む。cbcl は今は i64 に収まらない整数を reader のエラー（`:integer-too-large`）にし、計算で溢れると `ARITHMETIC-ERROR` にしている。対応するには、`Sexp` と `Value` の整数の型、四則演算などの組み込み関数、`Sexp` と `Value` の変換、printer に手が入り、chiba-s-siki の公開 API も変わる。
 
 ## 運用（優先順位の順）
 
-1. **次の公開（版を上げる）**: 技術の「大文字・小文字の扱いとシンボルのエスケープ表示」の直後に公開する（下の「版の計画」）。
+1. **次の公開（版を上げる）**: 下の「版の計画」の 0.5.0 に入れるものは揃っている。
    - chiba-s-siki: 0.5.0。0.4.0 にしたときと同じ基準（出力が変わる変更を含むなら 2 番目の数字を上げる。`d6e9052`）を当てる。変更点は「懸念・注意」の「公開済みの版との違い」。
    - chiba-lisp-core: 0.0.2。API が変わった（`sexp` モジュール、`SpecialTable` のシンボルでの登録など）。位置づけは内部用のまま（外部からの直接利用は想定しない）。
    - chiba-lisp: 0.2.0。出力と評価の挙動が変わった（「公開済みの版との違い」）。
@@ -68,11 +64,11 @@ push していないコミットは `git log --oneline origin/main..main` で確
 ### 0.5.0 に入れるもの
 
 - 2026-12-02 までに直したもの（エラーの形式、数の読み方、文字名 `Del` など。一覧は「懸念・注意」の「公開済みの版との違い」）
-- 技術の「大文字・小文字の扱いとシンボルのエスケープ表示」
+- 大文字・小文字の扱いとシンボルのエスケープ表示（判断は docs/internal/adr/0003-symbol-case-and-escape.md）
 
-この項目を終えた直後に、chiba-s-siki 0.5.0、chiba-lisp 0.2.0、chiba-lisp-core 0.0.2 を公開する（運用の「次の公開」）。
+これらを入れた chiba-s-siki 0.5.0、chiba-lisp 0.2.0、chiba-lisp-core 0.0.2 を公開する（運用の「次の公開」）。
 
-理由: 技術の「順序が決まっているもの」の 3 つのうち、chiba-s-siki の出力と API を変えるのは「大文字・小文字の扱いとシンボルのエスケープ表示」だけである。これを 0.5.0 に入れておけば、chiba-s-siki の互換性のない変更を 1 回にまとめられる。
+理由: 技術の「順序が決まっているもの」の項目のうち、chiba-s-siki の出力と API を変えるのは「大文字・小文字の扱いとシンボルのエスケープ表示」だけだった。これを 0.5.0 に入れておけば、chiba-s-siki の互換性のない変更を 1 回にまとめられる。
 
 ### 0.5.0 の後
 
@@ -105,10 +101,17 @@ push していないコミットは `git log --oneline origin/main..main` で確
 公開済みの版は chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0（2026-08-07 に公開。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`）。公開済みの各版の中では、説明書と挙動は一致している。食い違うのは、crates.io の説明を読んだ人がリポジトリの最新を使う場合（またはその逆）。運用の「次の公開」の変更点の一覧として使う。
 
 - chiba-lisp 0.1.0 との違い:
+   - シンボルを読み直せる形で表示する。小文字を含む名前などを `|foo|` のようにエスケープする（0.1.0 は `foo`）。関数の名前も同じ（`#<FUNCTION |foo|>`）。
+   - reader のエラーを `(:ERROR :KIND ...)` と大文字で表示する（0.1.0 は `(:error ...)`）。
+   - `|NIL|` を NIL として読む。
    - uninterned シンボルを `#:FOO` と表示する。パッケージ修飾を付けて表示する（`COMMON-LISP::ZZZ`）。
    - NUL 文字を `#\Nul` と表示する（0.1.0 は名前を付けずに文字そのものを出す）。
    - `defun`、`defmacro`、`handler-bind`、`handler-case` の 4 つを keyword（`(:defun ...)`）や uninterned シンボル（`(#:defun ...)`）で書くと、どれも `UNDEFINED-FUNCTION` になる（0.1.0 は名前だけを比べるので動く）。
 - chiba-s-siki 0.4.0 との違い:
+   - 印字: `print` はシンボルの名前を、`read` で読み直すと同じシンボルに戻る形で書く。`Sexp::Nil` は `NIL`（0.4.0 は `nil`）。小文字を含む名前などは `|foo|` と書く（0.4.0 は名前のまま）。`Sexp::Symbol("NIL")` も `NIL` と書く。
+   - 公開 API: `print_with`、`PrinterConfig`、`PrintCase` を足した。
+   - NIL の判定: 大文字・小文字の変換をした後の名前で決める。`|NIL|` が `Sexp::Nil` になる（0.4.0 は `Sexp::Symbol("NIL")`）。`tools()` では `nil` が `Sexp::Symbol("nil")` になる（0.4.0 は `Sexp::Nil`）。
+   - エラーの S式のキーワードの名前が大文字（`Sexp::Keyword("ERROR")` など。0.4.0 は小文字）。
    - 表示: 空白文字を `#\ ` と印字する（0.4.0 は `#\Space`）。NUL 文字を `#\Nul` と印字する（0.4.0 は `#\Null`）。
    - 読める名前: `#\Nul`、`#\Del` を読める（0.4.0 は `#\Del` がエラー。`#\Null` は 0.4.0 から読める）。
    - エラーの S式: `:kind` があり、種類ごとに持つ項目が違う（0.4.0 はどのエラーも `:found` と `:expected` を持ち、検査の誤りは `:found nil :expected ()` で内容が無かった）。検査の誤りは `:reason` と `:text`（誤りの対象の文字列）で返す。
