@@ -55,7 +55,7 @@ cbcl> #\Space
 文字そのものを書く（CLHS 22.1.3.2 Printing Characters が、graphic な標準文字は名前を持っていても
 `#\` の後に文字そのものを書く、と定めている。SBCL も同じ）。
 
-文字名は `Space` `Newline` `Linefeed` `Tab` `Return` `Backspace` `Page` `Rubout` `Delete` `Nul` `Null`
+文字名は `Space` `Newline` `Linefeed` `Tab` `Return` `Backspace` `Page` `Rubout` `Delete` `Del` `Nul` `Null`
 が使える（大小文字は無視）。
 
 ## キーワードと非インターンシンボル

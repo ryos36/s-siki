@@ -549,10 +549,10 @@ fn interpret_char_name(name: &str) -> Result<char, Invalid> {
         "RETURN" => Ok('\r'),
         "BACKSPACE" => Ok('\u{8}'),
         "PAGE" => Ok('\u{c}'),
-        // Delete は CLHS 13.1.7 Character Names に無い名前（13.1.7 が U+007F に
-        // 挙げるのは半標準の Rubout だけ）。SBCL 2.4.7 は Delete も読むので、
-        // それに合わせる。SBCL 2.4.7 は Del も読むが、cbcl はまだ読まない（TODO.md の項目 19）。
-        "RUBOUT" | "DELETE" => Ok('\u{7f}'),
+        // Delete と Del は CLHS 13.1.7 Character Names に無い名前（13.1.7 が U+007F に
+        // 挙げるのは半標準の Rubout だけ）。SBCL 2.4.7 はどちらも読むので、それに
+        // 合わせる。表示は Rubout（printer の char_name）。
+        "RUBOUT" | "DELETE" | "DEL" => Ok('\u{7f}'),
         // NUL 文字は CLHS 13.1.7 Character Names に名前が無い（13.1.7 が挙げるのは、
         // すべての処理系にある Newline と Space、半標準の Rubout、Page、Tab、
         // Backspace、Return、Linefeed だけ）。SBCL 2.4.7 は

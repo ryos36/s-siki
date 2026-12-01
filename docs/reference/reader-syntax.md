@@ -21,7 +21,7 @@
 | `0xFF` `0b1010` `0o17` | C風の基数。**既定では無効**（`ReaderConfig::ansi()` は `c_radix: false`）。`ReaderConfig::tools()` を使ったときだけ有効で、そちらでは無効になる項目もある。符号は接頭辞の前（`-0xFF`）だけで、`0x-5` は数ではなくシンボル |
 | `"a\nb\"c"` | 文字列（`\\` `\"` `\n` `\t` `\r` をエスケープ） |
 | `#\a` | 文字 |
-| `#\Space` `#\Newline` `#\Linefeed` `#\Tab` `#\Return` `#\Backspace` `#\Page` `#\Rubout` `#\Delete` `#\Nul` `#\Null` | 文字名（大小文字は無視） |
+| `#\Space` `#\Newline` `#\Linefeed` `#\Tab` `#\Return` `#\Backspace` `#\Page` `#\Rubout` `#\Delete` `#\Del` `#\Nul` `#\Null` | 文字名（大小文字は無視） |
 | `(1 2 3)` | リスト |
 | `(a . b)` | dotted pair |
 | `#(1 2 3)` | ベクタ。**読めるが評価できない**（cbcl の評価器は `Sexp::Vector` を `Value` に変換しない） |
