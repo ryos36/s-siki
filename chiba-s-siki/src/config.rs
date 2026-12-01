@@ -1,8 +1,8 @@
 //! reader の挙動を切り替える設定。
 //!
 //! 用途が異なる2つの既定値を用意する。`ansi()` は ANSI Common Lisp 準拠、
-//! `tools()` は vsm-linker のような設定ファイル読み取り用途（0.2.0 までの
-//! 挙動に近い）。
+//! `tools()` は設定ファイルなど、Lisp のプログラム以外のデータを S式として
+//! 読む用途（0.2.0 までの挙動に近い）。
 
 /// シンボル名の大文字小文字変換（readtable-case 相当）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -47,7 +47,7 @@ impl ReaderConfig {
 
     /// 設定ファイル読み取り用途。0.2.0 までの挙動に近い
     /// （大文字変換しない、C 風基数リテラルを許す、ベクタ・文字・逆引用符は
-    /// 使わない前提で無効）。vsm-linker のような用途で使う。
+    /// 使わない前提で無効）。
     pub const fn tools() -> ReaderConfig {
         ReaderConfig {
             case: ReadtableCase::Preserve,

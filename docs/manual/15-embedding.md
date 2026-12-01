@@ -18,7 +18,7 @@ match read("#t") {
 }
 ```
 
-設定を変えたい場合（vsm-linker のような設定ファイル読み取り用途など）は `read_with` と
+設定を変えたい場合（設定ファイルなど、Lisp のプログラム以外のデータを読む用途）は `read_with` と
 `ReaderConfig::tools()` を使う。ファイル中の複数フォームをまとめて読むには `read_all` を使う。
 
 ```rust

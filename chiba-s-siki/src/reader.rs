@@ -10,8 +10,8 @@
 //!
 //! 大文字小文字変換・C 風基数リテラルの可否・ベクタ/文字/逆引用符の可否は
 //! [`ReaderConfig`] で切り替えられる。既定（[`ReaderConfig::ansi`]）は
-//! ANSI Common Lisp 準拠寄り。vsm-linker のような設定ファイル読み取り用途
-//! には [`ReaderConfig::tools`] を使う。
+//! ANSI Common Lisp 準拠寄り。設定ファイルなど、Lisp のプログラム以外の
+//! データを S式として読む用途には [`ReaderConfig::tools`] を使う。
 
 use chumsky::prelude::*;
 
@@ -745,8 +745,8 @@ mod tests {
 
     #[test]
     fn keyword_with_dot() {
-        // vsm-linker の .param/.stparam が `(:version :0.1)` のように
-        // ドットを含む keyword をバージョン番号として使う。
+        // 設定ファイルでは `(:version :0.1)` のように、ドットを含む
+        // keyword をバージョン番号として使うことがある。
         assert_eq!(
             parse("(:version :0.1)"),
             Sexp::List(vec![
