@@ -43,10 +43,14 @@ cbcl> "a\nb\"c"
 cbcl> #\a
 #\a
 cbcl> #\Space
-#\Space
+#\ 
 ```
 
-名前を持つ文字は、印字のときも名前で表示される（`#\Space` など）。
+（最後の `#\ ` は「バックスラッシュ+空白」で、見た目には空白1文字しか見えない。）
+
+改行やタブのように目に見えない文字は、印字のときも名前で表示される（`#\Newline`、`#\Tab`）。
+空白は名前（`Space`）を持つが、目に見える文字（graphic な文字）なので、印字では名前を使わず
+文字そのものを書く（CLHS 22.1.3.2。SBCL も同じ）。
 
 文字名は `Space` `Newline` `Linefeed` `Tab` `Return` `Backspace` `Page` `Rubout` `Delete` `Null`
 が使える（大小文字は無視）。

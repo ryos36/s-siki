@@ -150,10 +150,15 @@ mod tests {
 
     #[test]
     fn characters_with_names_print_by_name() {
-        // CLHS 22.1.3.2: *print-escape* が真なら #\ の後に、名前を持つ文字は名前を書く。
+        // CLHS 22.1.3.2: "If a non-graphic character has a standardized name,
+        // that name is preferred over non-standard names for printing in #\
+        // notation." / "For the graphic standard characters, the character
+        // itself is always used for printing in #\ notation---even if the
+        // character also has a name"。空白は graphic なので #\ の後に空白そのもの
+        // を書く（SBCL 2.4.7 も同じ）。改行とタブは graphic でないので名前を書く。
         let vm = vm();
         assert_eq!(print(&vm, Value::Char('a')), "#\\a");
-        assert_eq!(print(&vm, Value::Char(' ')), "#\\Space");
+        assert_eq!(print(&vm, Value::Char(' ')), "#\\ ");
         assert_eq!(print(&vm, Value::Char('\n')), "#\\Newline");
         assert_eq!(print(&vm, Value::Char('\t')), "#\\Tab");
     }

@@ -48,9 +48,13 @@ pub fn to_string(s: &Sexp) -> String {
 }
 
 /// `#\` の後に置く文字表記。名前を持つ文字は名前で、それ以外はそのまま。
+///
+/// 空白は名前（`Space`）を持つが、名前ではなく文字そのものを書く（`#\ `）。
+/// CLHS 22.1.3.2: "For the graphic standard characters, the character itself
+/// is always used for printing in #\ notation---even if the character also has
+/// a name"。空白は graphic な標準文字である（SBCL 2.4.7 も `#\ ` と印字する）。
 fn char_name(c: char) -> String {
     match c {
-        ' ' => "Space".to_string(),
         '\n' => "Newline".to_string(),
         '\t' => "Tab".to_string(),
         '\r' => "Return".to_string(),
@@ -122,5 +126,15 @@ mod tests {
             to_string(&Sexp::Dotted(vec![sym("a")], Box::new(sym("b")))),
             "(a . b)"
         );
+    }
+
+    #[test]
+    fn space_prints_as_itself_and_reads_back() {
+        // CLHS 22.1.3.2: graphic な標準文字は、名前を持っていても文字そのものを書く。
+        assert_eq!(to_string(&Sexp::Char(' ')), "#\\ ");
+        assert_eq!(crate::read("#\\ ").unwrap(), Sexp::Char(' '));
+        // graphic でない文字は名前で書く。
+        assert_eq!(to_string(&Sexp::Char('\n')), "#\\Newline");
+        assert_eq!(to_string(&Sexp::Char('\t')), "#\\Tab");
     }
 }

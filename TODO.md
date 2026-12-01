@@ -19,7 +19,7 @@
   - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
 - **GC**: mark-sweep。cons・object・env の3アリーナは mark 済みでない `Live` セルを sweep で解放し、再利用リストに積む。symbol は intern 済みなら常に生存扱いという簡略化があるため sweep の対象外（gensym した uninterned シンボルだけが理論上の対象だが見送っている）。`gc-stress` フィーチャで全安全点に全 GC を強制できる。
 - **テスト**: `cargo test --workspace` で 272 件（doc テストを除く。chiba-s-siki 52・chiba-lisp-core 98・chiba-lisp 122。chiba-lisp の内訳は単体 101、説明書検証用 `tests/manual_examples.rs` 10、逆引用符の挙動の記録 `tests/backquote_behavior.rs` 7、演算子のシンボルの一致 `tests/operator_symbol_match.rs` 4）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
-- **crate 間の関係の見直し**（2026-12-01、main に取り込み済み。経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md)）: chiba-lisp-core が chiba-s-siki に依存し、`Sexp` と `Value` の相互変換（`src/sexp.rs`。`Value` から `Sexp` は今はアトムだけ）を持つ。`defun`/`defmacro`/`handler-bind`/`handler-case` は chiba-lisp が COMMON-LISP のシンボルで注入する（`src/operators.rs`）。値の表記の規則は chiba-s-siki の `print` に一本化し、`#\Space`、`#:FOO`、`COMMON-LISP::ZZZ` のように表示する（`NIL` は除く）。
+- **crate 間の関係の見直し**（2026-12-01、main に取り込み済み。経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md)）: chiba-lisp-core が chiba-s-siki に依存し、`Sexp` と `Value` の相互変換（`src/sexp.rs`。`Value` から `Sexp` は今はアトムだけ）を持つ。`defun`/`defmacro`/`handler-bind`/`handler-case` は chiba-lisp が COMMON-LISP のシンボルで注入する（`src/operators.rs`）。値の表記の規則は chiba-s-siki の `print` に一本化し、`#:FOO`、`COMMON-LISP::ZZZ` のように表示する（`NIL` は除く）。空白文字は CLHS 22.1.3.2 どおり `#\ ` と表示する。
 - **配布**: 3 crate を crates.io に公開済み（2026-08-07）。chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`。
 
 ## やるべきこと（優先順位）
@@ -81,12 +81,14 @@
 運用上の懸念（2026-12-01）:
 
 - **作業がローカルにしか無い**: 2026-12-01 のコミットは main に取り込んだが push していない。ディスクの故障などで失われうる（「やるべきこと」の 1）。
-- **公開済みの版と、リポジトリの出力が違う**: crates.io の chiba-lisp 0.1.0 の説明書・README は、表示の変更（`#\Space`、`#:FOO` など）の前の出力のまま。次の公開までは、公開版の利用者とリポジトリの説明書で表示が違う。
+- **公開済みの版と、リポジトリの出力が違う**: crates.io の chiba-lisp 0.1.0 の説明書・README は、表示の変更（`#:FOO`、`COMMON-LISP::ZZZ` など）の前の出力のまま。次の公開までは、公開版の利用者とリポジトリの説明書で表示が違う。
 - **TODO.md の「達成済み」の節**: 「TODO.md には TODO だけを書く」という規則と合っていない。置き場所（README、docs/ など）を決めて移すかどうかは未決。
 - **やるべきことの優先順位は agent の提案**: 2026-12-01 に依存関係から並べたもので、確認を受けていない。
 
 既知の制限:
 
+- NUL 文字（コード 0）を chiba-s-siki は `#\Null` と印字する。SBCL 2.4.7 は `#\Nul`（CLISP 2.49.93 は `#\Null`）。CLHS 13.1.7 の標準・半標準の名前には無い文字。
+- REPL は入力の行の前後の空白を取り除いてから読むので、行の最後が `#\ `（空白文字）の入力は `#\` で途切れたと見なされ、次の行を待ってしまう（`(list #\  1)` のようにリストの中なら読める）。
 - ネストしたバッククォート（`` ``x``` のような二重の逆引用符）は、内側の `,`/`,@` がどちらのバッククォートに属するかを深さで区別する必要があり未対応（エラーになる）。
 - `&aux`・`&key` の明示的キーワード指定 `((:kw var) ...)` は未対応（エラーになる）。
 - `symbol-macrolet` の名前への `setq` は setf の仕組みが無いため未対応（PROGRAM-ERROR）。
