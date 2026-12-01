@@ -10,8 +10,8 @@ Rust で書かれた、Common Lisp 風の小さな lisp 処理系。評価規則
 ## できることの範囲
 
 - 特殊形式 25個（`if` `let` `tagbody`/`go` `block`/`return-from` `catch`/`throw`
-  `unwind-protect` `handler-bind` など）
-- `defun`/`defmacro` によるマクロ
+  `unwind-protect` など）
+- `defun`/`defmacro` によるマクロと、`handler-bind`/`handler-case` によるコンディション処理
 - 組み込み関数は **22個だけ**（`+ - * / < > <= >= =` と
   `car cdr cons list append values eq not null atom consp symbolp funcall`）
 

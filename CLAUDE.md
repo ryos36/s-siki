@@ -23,10 +23,10 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
   - `src/boot.rs` … `COMMON-LISP`/`KEYWORD`/`COMMON-LISP-USER` の3パッケージと `NIL`/`T`/25個の特殊形式シンボルを揃えた `Vm` を作る
 - `chiba-lisp/` … lisp 本体（lib + bin、実行ファイル名 `cbcl`）。特殊形式の実装・組み込み関数・S式との橋渡しを持つ
   - `src/bridge.rs` … 逆引用符の展開。展開する関数を chiba-lisp-core の `Sexp` から `Value` への変換に渡す
-  - `src/special.rs` … 特殊形式の実装（quote/if/progn/setq/function/let/let\*/block/return-from/tagbody/go/catch/throw/unwind-protect）
+  - `src/special.rs` … ANSI の 25 個の特殊形式の実装
   - `src/operators.rs` … ANSI ではマクロだが特殊形式と同じ形で注入する演算子（defun/defmacro/handler-bind/handler-case）。`runtime.rs` が COMMON-LISP のシンボルで登録する
   - `src/numeric.rs` `src/builtins.rs` … 組み込み関数
-  - `src/printer.rs` … `Value` を文字列に変換
+  - `src/printer.rs` … `Value` を文字列に変換（リストはここでたどり、アトムの表記は chiba-s-siki の `print` に任せる。`NIL` と `#<FUNCTION ...>` はここで出す）
   - `src/runtime.rs` … `chiba_lisp_core::boot::make_vm` に特殊形式・組み込み関数を配線した `Vm` を作る
   - `src/lib.rs` … REPL 本体（`repl`）。`src/main.rs` は標準入出力に繋ぐだけ
 - `lexpr-viewer/` `winnow-viewer/` … ライブラリ選定の比較プロトタイプ（参考保存。本体ではない）
@@ -35,7 +35,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 
 ## ドキュメント（`docs/`）
 
-- `docs/design/` … 設計方針（検討中のものを含む。各ファイル冒頭の「状態」を見る）
+- `docs/design/` … 設計方針と、その経緯の記録
   - `sexp-value-interface.md` … chiba-lisp-core と chiba-s-siki の相互 I/F、各 crate の立ち位置
   - `crate-boundary-refactor.md` … crate 間の関係を見直した経緯（2026-12-01）。合意した事項、選ばなかった案、先送りしたもの
 - `docs/internal/adr/` … 個別の判断の記録（ADR）
@@ -55,7 +55,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - 数値基数: `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。`0x`/`0b`/`0o`（C 風）は既定の `ReaderConfig::ansi()` では無効（`c_radix: false`）で、`ReaderConfig::tools()` を使ったときだけ有効になる。値は `Int` 格納・**出力は 10 進**。
 - **Scheme 固有構文は拒否**: `#t` `#f` `#nil` はパースエラー。`#(`（ベクタ）と `#\`（文字）は Scheme 固有ではなく ANSI Common Lisp の標準構文（CLHS 2.4.8.3 / 2.4.8.5）なので、既定（`ReaderConfig::ansi`）では受理する。
 - **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))`。`:line`/`:col` は1始まりで `:span` の開始位置から算出。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
-- crate 間は path 依存（未公開のため）。公開すれば version 依存に切替可能。
+- crate 間は path と version の両方を指定して依存する（3 crate とも crates.io に公開済み）。
 - **特定のアプリを前提にしない**: 設計の理由やコメント・文書に、特定の利用側アプリの名前を書かない。「こういう使い方をするアプリがあるかもしれない」という想定は理由にしてよいが、名前を出さず用途だけで書く（例: 「設定ファイルなど、Lisp のプログラム以外のデータを読む用途」）。
 
 ## 注意点
@@ -67,4 +67,5 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 
 - `if`/`for`/`while` の本体は必ず `{ }` で囲む（1 行で書かない）。
 - `rm -rf` 禁止。不要物は `_DELETE/`（git 管理外）へ移す。
-- このライブラリは OpenCL 風の何かにも使われる。そのため、CL という言葉は Common Lisp か OpenCL かどちらを指すか曖昧になるので使わない。
+- CL という略語は、Common Lisp と OpenCL のどちらを指すか曖昧になるので使わない。
+- `target/` と `_DELETE/` は `.gitignore` 済み。ルートの画像類は保全のため commit に含める。
