@@ -18,7 +18,7 @@
   - 逆引用符: chiba-s-siki の `Sexp::Backquote`/`Comma`/`CommaAt` を bridge.rs で `cons`/`append`/`quote` の呼び出し列に展開する。`,@` の展開には組み込み関数 `append`（2引数版のみ）を使う。
   - 組み込み: `+ - * / < > <= >= =`、`car cdr cons list append values eq not null atom consp symbolp funcall`。
 - **GC**: mark-sweep。cons・object・env の3アリーナは mark 済みでない `Live` セルを sweep で解放し、再利用リストに積む。symbol は intern 済みなら常に生存扱いという簡略化があるため sweep の対象外（gensym した uninterned シンボルだけが理論上の対象だが見送っている）。`gc-stress` フィーチャで全安全点に全 GC を強制できる。
-- **テスト**: `cargo test --workspace` で 274 件（doc テストを除く。chiba-s-siki 54・chiba-lisp-core 98・chiba-lisp 122。chiba-lisp の内訳は単体 101、説明書検証用 `tests/manual_examples.rs` 10、逆引用符の挙動の記録 `tests/backquote_behavior.rs` 7、演算子のシンボルの一致 `tests/operator_symbol_match.rs` 4）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
+- **テスト**: `cargo test --workspace` で 276 件（doc テストを除く。chiba-s-siki 54・chiba-lisp-core 98・chiba-lisp 124。chiba-lisp の内訳は単体 103、説明書検証用 `tests/manual_examples.rs` 10、逆引用符の挙動の記録 `tests/backquote_behavior.rs` 7、演算子のシンボルの一致 `tests/operator_symbol_match.rs` 4）。`cargo test --workspace --features chiba-lisp-core/gc-stress` でも全件確認。
 - **crate 間の関係の見直し**（2026-12-01、main に取り込み済み。経緯は [docs/design/crate-boundary-refactor.md](docs/design/crate-boundary-refactor.md)）: chiba-lisp-core が chiba-s-siki に依存し、`Sexp` と `Value` の相互変換（`src/sexp.rs`。`Value` から `Sexp` は今はアトムだけ）を持つ。`defun`/`defmacro`/`handler-bind`/`handler-case` は chiba-lisp が COMMON-LISP のシンボルで注入する（`src/operators.rs`）。値の表記の規則は chiba-s-siki の `print` に一本化し、`#:FOO`、`COMMON-LISP::ZZZ` のように表示する（`NIL` は除く）。空白文字は CLHS 22.1.3.2 どおり `#\ `、NUL 文字は SBCL と同じ `#\Nul` と表示する。
 - **reader の設定と方針の整理**（2026-12-01）: `ReaderConfig::tools()` を「`ansi()` と 3 点だけが違う設定、恒久的に残す」と定義し直し、0.2.0 との違いを rustdoc に書いた。CLHS が処理系に委ねる箇所の reader・printer は SBCL に合わせる方針と、大文字・小文字の既定（`:upcase`）を決めた（CLAUDE.md の「仕様・設計」）。
 - **配布**: 3 crate を crates.io に公開済み（2026-08-07）。chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`。
@@ -30,29 +30,28 @@
 
 ### A. すぐ行うこと（作業の土台・小さな修正）
 
-1. **main を push する**: 2026-12-01 のコミット（crate 間の関係の見直し、表示の修正、`tools()` の定義し直し、方針の記録など）は main にあるが、まだ push していない（2026-12-01 の終わりの時点で origin/main より 17 コミット先）。push はユーザが判断する。
-2. **REPL が行末の `#\ ` を読めない問題を直す**: 入力の行の前後の空白を取り除く処理（`chiba-lisp/src/lib.rs` の `buffer.trim()`）が、空白文字のリテラルの空白まで取り除いている（「懸念・注意」の既知の制限）。空白文字を `#\ ` と表示するようにしたので、表示した結果を REPL にそのまま入力し直せないことになる。
+1. **main を push する**: 2026-12-01 のコミット（crate 間の関係の見直し、表示の修正、`tools()` の定義し直し、方針の記録など）は main にあるが、まだ push していない（origin/main より先のコミットの数は `git log --oneline origin/main..main` で確かめる）。push はユーザが判断する。
 
 ### B. 次に取り組む機能（後の項目の土台になる順）
 
-3. **prelude 機構**: Lisp で書いた定義を起動時に読み込む仕組み。これができると、`defun`/`defmacro`/`handler-bind`/`handler-case` をマクロとして書き直せる（CLHS 3.1.2.1.2.2 が求めるマクロ定義も用意できる）。`when`/`unless`/`cond` などの標準マクロも足せる。`(:lambda ...)` の判定の問題もここで解消できる。
+2. **prelude 機構**: Lisp で書いた定義を起動時に読み込む仕組み。これができると、`defun`/`defmacro`/`handler-bind`/`handler-case` をマクロとして書き直せる（CLHS 3.1.2.1.2.2 が求めるマクロ定義も用意できる）。`when`/`unless`/`cond` などの標準マクロも足せる。`(:lambda ...)` の判定の問題もここで解消できる。
    - 着手前に決めること: 逆引用符の展開の置き場所、`,` による置き換えの仕組み（「先送りしたもの」のマクロ関連）。prelude でマクロを定義する macro を書くなら、ネストした逆引用符（「懸念・注意」）も必要になりうる。
-4. **大文字・小文字の扱いとシンボルのエスケープ表示**（SBCL にならう）: `readtable-case`、`*print-case*`、`nil` の綴り、`|foo|` の表示をまとめて行う。REPL の出力が変わるので、次の公開の前に行う。
-5. **コンディションシステムの残り**: `restart-case`/`invoke-restart`。prelude ができていればマクロとして書ける部分がある。
-6. **次の公開（版を上げる）**: 3 crate とも上げる。chiba-s-siki（空白文字と NUL 文字の印字が変わった、`#\Nul` を読む、`tools()` の説明）、chiba-lisp-core（API が変わった）、chiba-lisp（出力が変わった）。4 で出力がさらに変わるなら、4 の後にまとめて上げる。公開の前に chiba-lisp-core の位置づけ（内部用のままか、土台か）を決める。
+3. **大文字・小文字の扱いとシンボルのエスケープ表示**（SBCL にならう）: `readtable-case`、`*print-case*`、`nil` の綴り、`|foo|` の表示をまとめて行う。REPL の出力が変わるので、次の公開の前に行う。
+4. **コンディションシステムの残り**: `restart-case`/`invoke-restart`。prelude ができていればマクロとして書ける部分がある。
+5. **次の公開（版を上げる）**: 3 crate とも上げる。chiba-s-siki（空白文字と NUL 文字の印字が変わった、`#\Nul` を読む、`tools()` の説明）、chiba-lisp-core（API が変わった）、chiba-lisp（出力が変わった）。3 で出力がさらに変わるなら、3 の後にまとめて上げる。公開の前に chiba-lisp-core の位置づけ（内部用のままか、土台か）を決める。
 
 ### C. その後（互いに独立。必要になった順に）
 
-7. **`*package*`（現在のパッケージ）**: `in-package` などを入れるとき。`Sexp` と `Value` の変換の見直しを伴う。
-8. **共有と循環の扱い**: `Value` から `Sexp` への cons の変換、`*print-circle*` 相当、循環したリストを表示すると止まらない問題。
-9. **CLOS 相当の型階層**: 今のコンディション型の一致判定は名前比較のみ（`ERROR`/`CONDITION`/`T` が万能一致、それ以外はコンディションの `:kind` と型指定子の名前が一致するかだけを見る）。
-10. **言語機能の不足分**: `&aux`・`&key` の明示的キーワード指定、`setf`（`symbol-macrolet` の名前への `setq` もこれで解消）、`handler-bind` のハンドラ実行中の取り決め、ネストした逆引用符。
-11. **`Sexp` を操作する関数の置き場所**: `car`/`mapcar`/`getf` などを `Sexp` に対して使う関数。
-12. **文書の出力例を自動で照合する仕組み**: 2026-12-01 はスクラッチパッドに置いたその場限りのスクリプト（`cbcl>` の例を取り出して REPL で実行し、載っている出力と比べるもの）で照合した。スクラッチパッドは消えるので、作り直すことになる。
-13. **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
-14. **REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
-15. **エラー文言**: chumsky のエラー文言が素っ気ない／英語のまま。
-16. **複数エラー（タグなしリスト）の経路のテスト**。
+6. **`*package*`（現在のパッケージ）**: `in-package` などを入れるとき。`Sexp` と `Value` の変換の見直しを伴う。
+7. **共有と循環の扱い**: `Value` から `Sexp` への cons の変換、`*print-circle*` 相当、循環したリストを表示すると止まらない問題。
+8. **CLOS 相当の型階層**: 今のコンディション型の一致判定は名前比較のみ（`ERROR`/`CONDITION`/`T` が万能一致、それ以外はコンディションの `:kind` と型指定子の名前が一致するかだけを見る）。
+9. **言語機能の不足分**: `&aux`・`&key` の明示的キーワード指定、`setf`（`symbol-macrolet` の名前への `setq` もこれで解消）、`handler-bind` のハンドラ実行中の取り決め、ネストした逆引用符。
+10. **`Sexp` を操作する関数の置き場所**: `car`/`mapcar`/`getf` などを `Sexp` に対して使う関数。
+11. **文書の出力例を自動で照合する仕組み**: 2026-12-01 はスクラッチパッドに置いたその場限りのスクリプト（`cbcl>` の例を取り出して REPL で実行し、載っている出力と比べるもの）で照合した。スクラッチパッドは消えるので、作り直すことになる。
+12. **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
+13. **REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
+14. **エラー文言**: chumsky のエラー文言が素っ気ない／英語のまま。
+15. **複数エラー（タグなしリスト）の経路のテスト**。
 
 ## 先送りしたもの（2026-12-01 の crate 間の関係の見直し）
 
@@ -65,7 +64,7 @@
 - **マクロ関連**:
   - 逆引用符の展開の置き場所（今は chiba-lisp の `src/bridge.rs`）
   - `,` による逆引用符の展開（評価を含む）と、template への置き換え（評価を含まない）を、1 つの仕組みにするか別にするか
-  - prelude 機構（「やるべきこと」の 3）
+  - prelude 機構（「やるべきこと」の 2）
   - `defun` などを特殊形式として実装するときは、同じ内容のマクロ定義も用意する（CLHS 3.1.2.1.2.2）
 - **chiba-lisp-core の位置づけ**: 内部用（0.0.x）のままにするか、外部から使う土台として公開するか。crate の境目の整理の後に決める。
 - **`Value` から `Sexp` への cons の変換**: 今はアトムだけで、cons はエラー。共有構造（同じ cons を複数の場所から参照するもの）の扱いが未決。`Sexp` は木なので共有を表せず、複製すると 2 の n 乗の大きさになりうる。`*print-circle*`（印字の設定）とは別の問題で、`Sexp` に共有を表す型が無い限り解消しない。
@@ -88,7 +87,6 @@
 
 既知の制限:
 
-- REPL は入力の行の前後の空白を取り除いてから読むので、行の最後が `#\ `（空白文字）の入力は `#\` で途切れたと見なされ、次の行を待ってしまう（`(list #\  1)` のようにリストの中なら読める）。
 - ネストしたバッククォート（`` ``x``` のような二重の逆引用符）は、内側の `,`/`,@` がどちらのバッククォートに属するかを深さで区別する必要があり未対応（エラーになる）。
 - `&aux`・`&key` の明示的キーワード指定 `((:kw var) ...)` は未対応（エラーになる）。
 - `symbol-macrolet` の名前への `setq` は setf の仕組みが無いため未対応（PROGRAM-ERROR）。

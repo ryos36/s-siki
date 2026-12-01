@@ -54,8 +54,10 @@ pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
         }
 
         buffer.push_str(&line);
-        let src = buffer.trim();
-        if src.is_empty() {
+        // 前の空白と、行末の改行だけを除く。行末の空白は除かない。`#\ `
+        // （空白文字のリテラル）の空白まで除くと `#\` で途切れたと見なされる。
+        let src = buffer.trim_start().trim_end_matches(['\n', '\r']);
+        if src.trim().is_empty() {
             buffer.clear();
             continue;
         }
@@ -152,6 +154,23 @@ mod tests {
         let mut out = Vec::new();
         repl(Cursor::new(input), &mut out).expect("repl should not error");
         String::from_utf8(out).expect("utf8 output")
+    }
+
+    #[test]
+    fn space_character_at_end_of_line_is_read() {
+        // 行末の #\  の空白は文字のリテラルの一部。表示した #\  をそのまま
+        // 入力し直せること。
+        let out = run("#\\ \n(list #\\  1)\n");
+        assert_eq!(out.matches("#\\ ").count(), 2, "出力: {out:?}");
+        assert!(out.contains("(#\\  1)"), "出力: {out:?}");
+    }
+
+    #[test]
+    fn surrounding_whitespace_of_a_line_is_ignored() {
+        // 行の前の空白と、行末の改行は今までどおり読み飛ばす。空白だけの行は無視する。
+        let out = run("   (+ 1 2)\n   \n\t42\r\n");
+        assert!(out.contains("cbcl> 3\n"), "出力: {out:?}");
+        assert!(out.contains("cbcl> 42\n"), "出力: {out:?}");
     }
 
     #[test]
