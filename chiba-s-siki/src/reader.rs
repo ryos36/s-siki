@@ -39,6 +39,8 @@ pub(crate) enum InvalidReason {
     InvalidDigit,
     /// 整数の値が、整数の表現（i64）に収まらない。
     IntegerTooLarge,
+    /// 浮動小数の値が、浮動小数の表現（f64）に収まらない（大きすぎる）。
+    FloatTooLarge,
     /// [`ReaderConfig`] で無効にした構文（ベクタ・文字・逆引用符）。
     DisabledSyntax,
     /// dotted pair の位置ではない単独の `.`。
@@ -65,6 +67,7 @@ impl InvalidReason {
             InvalidReason::InvalidRadix => "invalid-radix",
             InvalidReason::InvalidDigit => "invalid-digit",
             InvalidReason::IntegerTooLarge => "integer-too-large",
+            InvalidReason::FloatTooLarge => "float-too-large",
             InvalidReason::DisabledSyntax => "disabled-syntax",
             InvalidReason::LoneDot => "lone-dot",
             InvalidReason::DotsOnly => "dots-only",
@@ -419,7 +422,14 @@ fn try_number(s: &str) -> Result<Option<Sexp>, Invalid> {
     }
 
     if frac_digits > 0 || has_exp {
-        Ok(s.parse::<f64>().ok().map(Sexp::Float))
+        // Rust の f64 の変換は、範囲外でも失敗せず無限大を返す。無限大のまま
+        // 読むと `inf` と表示され、読み直すとシンボルになるので、SBCL 2.4.7 と
+        // 同じく誤りにする。下に外れる場合（1e-999）は、SBCL 2.4.7 と同じく 0.0。
+        match s.parse::<f64>() {
+            Ok(v) if v.is_infinite() => Err(Invalid::new(InvalidReason::FloatTooLarge, s)),
+            Ok(v) => Ok(Some(Sexp::Float(v))),
+            Err(_) => Ok(None),
+        }
     } else if int_digits > 0 {
         // 整数。末尾の "." は10進を明示する記法として許すが値には関係しない。
         // 符号を付けたまま変換するので、i64 の最小値も読める。
@@ -487,8 +497,15 @@ fn try_c_radix(s: &str) -> Result<Option<Sexp>, Invalid> {
 /// `#x`/`#b`/`#o`/`#nr` の符号と桁を、`radix` 進の整数にする。
 /// 符号を付けたまま変換するので、i64 の最小値（`#x-8000000000000000`）も読める。
 /// 値が i64 に収まらなければ `:integer-too-large`、その基数で使えない文字が
-/// あれば `:invalid-digit` にする（`:text` は符号を含む桁）。
-fn radix_integer(sign: Option<char>, digits: &str, radix: u32) -> Result<Sexp, Invalid> {
+/// あれば `:invalid-digit` にする。`:text` は誤りの対象の文字列で、
+/// `:integer-too-large` では整数そのもの（`written`。`#x` などの接頭辞を含む、
+/// 書かれたとおりの文字列）、`:invalid-digit` では桁（符号を除く）。
+fn radix_integer(
+    sign: Option<char>,
+    digits: &str,
+    radix: u32,
+    written: &str,
+) -> Result<Sexp, Invalid> {
     let signed = match sign {
         Some('-') => format!("-{digits}"),
         _ => digits.to_string(),
@@ -497,9 +514,9 @@ fn radix_integer(sign: Option<char>, digits: &str, radix: u32) -> Result<Sexp, I
         .map(Sexp::Int)
         .map_err(|err| {
             if is_overflow(&err) {
-                Invalid::new(InvalidReason::IntegerTooLarge, signed.clone())
+                Invalid::new(InvalidReason::IntegerTooLarge, written)
             } else {
-                Invalid::new(InvalidReason::InvalidDigit, signed.clone())
+                Invalid::new(InvalidReason::InvalidDigit, digits)
             }
         })
 }
@@ -587,21 +604,25 @@ fn value_parser_with<'a>(cfg: ReaderConfig) -> impl Parser<'a, &'a str, Sexp, Ex
             .ignore_then(one_of("+-").or_not())
             .then(text::digits(16).at_least(1).to_slice())
             .validate(|(sign, digits): (Option<char>, &str), e, emitter| {
-                emit_invalid(radix_integer(sign, digits, 16), e.span(), emitter)
+                emit_invalid(
+                    radix_integer(sign, digits, 16, e.slice()),
+                    e.span(),
+                    emitter,
+                )
             });
         let cl_bin = just('#')
             .ignore_then(one_of("bB"))
             .ignore_then(one_of("+-").or_not())
             .then(text::digits(2).at_least(1).to_slice())
             .validate(|(sign, digits): (Option<char>, &str), e, emitter| {
-                emit_invalid(radix_integer(sign, digits, 2), e.span(), emitter)
+                emit_invalid(radix_integer(sign, digits, 2, e.slice()), e.span(), emitter)
             });
         let cl_oct = just('#')
             .ignore_then(one_of("oO"))
             .ignore_then(one_of("+-").or_not())
             .then(text::digits(8).at_least(1).to_slice())
             .validate(|(sign, digits): (Option<char>, &str), e, emitter| {
-                emit_invalid(radix_integer(sign, digits, 8), e.span(), emitter)
+                emit_invalid(radix_integer(sign, digits, 8, e.slice()), e.span(), emitter)
             });
         // #nr（n 進）。n は 10 進で 2〜36 の基数、r/R の後に符号・桁が続く
         // （例: #16rFF、#2r1010、#3r-21）。
@@ -621,7 +642,7 @@ fn value_parser_with<'a>(cfg: ReaderConfig) -> impl Parser<'a, &'a str, Sexp, Ex
                     // 基数が u32 に収まらないときも、2〜36 の範囲外と同じ誤りにする。
                     let result = match radix_str.parse::<u32>() {
                         Ok(radix) if (2..=36).contains(&radix) => {
-                            radix_integer(sign, digits, radix)
+                            radix_integer(sign, digits, radix, e.slice())
                         }
                         _ => Err(Invalid::new(InvalidReason::InvalidRadix, radix_str)),
                     };

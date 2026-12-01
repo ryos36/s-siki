@@ -317,35 +317,42 @@ mod tests {
         for (src, reason, text) in [
             ("#\\Del", "unknown-character-name", Some("Del")),
             ("#40r1", "invalid-radix", Some("40")),
+            // :text は誤りの対象の文字列。:invalid-digit の対象は桁で、符号は含まない。
             ("#2r12", "invalid-digit", Some("12")),
+            ("#2r-12", "invalid-digit", Some("12")),
             // 基数が u32 に収まらなくても panic せず、範囲外の基数と同じ誤りにする。
             ("#99999999999r1", "invalid-radix", Some("99999999999")),
-            // 値が i64 に収まらなくても panic しない。
+            // 値が i64 に収まらなくても panic しない。:integer-too-large の対象は
+            // 整数そのもので、接頭辞を含む書かれたとおりの文字列。
             (
                 "#xFFFFFFFFFFFFFFFFFFFF",
                 "integer-too-large",
-                Some("FFFFFFFFFFFFFFFFFFFF"),
+                Some("#xFFFFFFFFFFFFFFFFFFFF"),
             ),
             (
                 "#x-8000000000000001",
                 "integer-too-large",
-                Some("-8000000000000001"),
+                Some("#x-8000000000000001"),
             ),
             (
                 "#b11111111111111111111111111111111111111111111111111111111111111111",
                 "integer-too-large",
-                Some("11111111111111111111111111111111111111111111111111111111111111111"),
+                Some("#b11111111111111111111111111111111111111111111111111111111111111111"),
             ),
             (
                 "#o7777777777777777777777",
                 "integer-too-large",
-                Some("7777777777777777777777"),
+                Some("#o7777777777777777777777"),
             ),
             (
                 "#16rFFFFFFFFFFFFFFFFFFFF",
                 "integer-too-large",
-                Some("FFFFFFFFFFFFFFFFFFFF"),
+                Some("#16rFFFFFFFFFFFFFFFFFFFF"),
             ),
+            // f64 に収まらない浮動小数も、無限大にせず誤りにする。
+            ("1e999", "float-too-large", Some("1e999")),
+            ("-1e999", "float-too-large", Some("-1e999")),
+            ("1.5e400", "float-too-large", Some("1.5e400")),
             // 10 進の整数も、i64 に収まらなければシンボルにせず誤りにする。
             // :text はトークンとして書かれたとおりの文字列。
             (
@@ -428,6 +435,13 @@ mod tests {
         for src in ["0x-5", "0x+5", "-0x-8000000000000000", "0xZZ", "0x"] {
             assert_eq!(tools(src), Ok(Sexp::Symbol(src.to_string())), "{src}");
         }
+    }
+
+    #[test]
+    fn float_limits() {
+        // 下に外れる場合は、SBCL 2.4.7 と同じく 0.0。
+        assert_eq!(read("1e-999"), Ok(Sexp::Float(0.0)));
+        assert_eq!(read("1.7976931348623157e308"), Ok(Sexp::Float(f64::MAX)));
     }
 
     #[test]

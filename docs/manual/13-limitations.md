@@ -21,7 +21,7 @@
 
 ## 型
 
-bignum（整数は64ビット固定でオーバーフローは `ARITHMETIC-ERROR`。64 ビットに収まらない整数を書くと reader のエラー `:integer-too-large`）、比（ratio。`/` は割り切れないと
+bignum（整数は64ビット固定でオーバーフローは `ARITHMETIC-ERROR`。64 ビットに収まらない整数を書くと reader のエラー `:integer-too-large`）、単精度などの倍精度以外の浮動小数（倍精度に収まらない浮動小数を書くと reader のエラー `:float-too-large`）、比（ratio。`/` は割り切れないと
 float になる）、複素数、配列・ベクタ（`#(...)` はリーダが読めるだけで評価器は対応していない）、
 ハッシュ表、構造体、CLOS（クラス階層一般）。
 
