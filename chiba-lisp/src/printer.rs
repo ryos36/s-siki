@@ -140,7 +140,7 @@ mod tests {
         }
     }
 
-    // ---- CLHS 22.1.3 から決めた期待値 ----
+    // ---- CLHS 22.1.3 Default Print-Object Methods から決めた期待値 ----
     //
     // 前提: cbcl にはまだ readtable-case と *print-case* の設定が無い（reader は
     // 大文字に変換し、printer は名前のまま出す）。期待値は「readtable-case が
@@ -150,12 +150,10 @@ mod tests {
 
     #[test]
     fn characters_with_names_print_by_name() {
-        // CLHS 22.1.3.2: "If a non-graphic character has a standardized name,
-        // that name is preferred over non-standard names for printing in #\
-        // notation." / "For the graphic standard characters, the character
-        // itself is always used for printing in #\ notation---even if the
-        // character also has a name"。空白は graphic なので #\ の後に空白そのもの
-        // を書く（SBCL 2.4.7 も同じ）。改行とタブは graphic でないので名前を書く。
+        // CLHS 22.1.3.2 Printing Characters は、#\ の記法で、graphic でない文字に
+        // 標準の名前があればその名前を書き、graphic な標準文字は名前を持っていても
+        // 文字そのものを書く、と定めている。空白は graphic なので #\ の後に空白
+        // そのものを書く（SBCL 2.4.7 も同じ）。改行とタブは graphic でないので名前を書く。
         let vm = vm();
         assert_eq!(print(&vm, Value::Char('a')), "#\\a");
         assert_eq!(print(&vm, Value::Char(' ')), "#\\ ");
@@ -165,7 +163,8 @@ mod tests {
 
     #[test]
     fn uninterned_symbol_prints_with_sharp_colon() {
-        // CLHS 22.1.3.3.1: *print-gensym* が真なら、ホームパッケージの無いシンボルは #: を付ける。
+        // CLHS 22.1.3.3.1 Package Prefixes for Symbols: *print-gensym* と
+        // *print-escape* が真なら、ホームパッケージの無いシンボルは #: を付ける。
         let mut vm = vm();
         let s = vm.make_symbol(&['F', 'O', 'O']);
         assert_eq!(print(&vm, Value::Symbol(s)), "#:FOO");
@@ -173,7 +172,8 @@ mod tests {
 
     #[test]
     fn symbols_accessible_from_cl_user_print_without_prefix() {
-        // CLHS 22.1.3.3.1: 現在のパッケージから見えるシンボルには接頭辞を付けない。
+        // CLHS 22.1.3.3.1 Package Prefixes for Symbols: 現在のパッケージから
+        // アクセスできるシンボルには接頭辞を付けない。
         let mut vm = vm();
         let own = vm.intern_str("FOO", PackageId::CL_USER);
         assert_eq!(print(&vm, Value::Symbol(own)), "FOO");
@@ -183,8 +183,9 @@ mod tests {
 
     #[test]
     fn internal_symbol_of_other_package_prints_with_double_colon() {
-        // CLHS 22.1.3.3.1: 見えないシンボルは、ホームパッケージ名と、
-        // internal なら :: を、external なら : を付ける。
+        // CLHS 22.1.3.3.1 Package Prefixes for Symbols: 現在のパッケージから
+        // アクセスできないシンボルは、ホームパッケージ名と、internal なら :: を、
+        // external なら : を付ける（foo::bar、foo:bar の形）。
         let mut vm = vm();
         let s = vm.intern_str("ZZZ", PackageId::COMMON_LISP);
         assert_eq!(print(&vm, Value::Symbol(s)), "COMMON-LISP::ZZZ");
@@ -202,8 +203,11 @@ mod tests {
 
     #[test]
     fn lowercase_symbol_name_is_not_escaped_yet() {
-        // 仕様（CLHS 22.1.3.3）では、readtable-case が :upcase のとき小文字を含む
-        // 名前は |foo| のようにエスケープして出す。エスケープ表示は先送り
+        // CLHS 22.1.3.3 Printing Symbols は、*print-escape* が真のとき、同じ
+        // readtable で読み直して同じシンボルに戻るように、\ か |...| でエスケープ
+        // して出すと定めている。readtable-case が :upcase のとき、小文字を含む名前は
+        // そのままでは大文字に変換されて別のシンボルになるので、|foo| のように
+        // エスケープして出すことになる。エスケープ表示は先送り
         // （TODO.md）なので、今の出力 foo を記録する。
         let mut vm = vm();
         let s = vm.intern_str("foo", PackageId::CL_USER);

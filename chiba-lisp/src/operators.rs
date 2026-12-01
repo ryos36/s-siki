@@ -3,9 +3,10 @@
 //! 注入する演算子: `defun`、`defmacro`、`handler-bind`、`handler-case`。
 //!
 //! `runtime.rs` が COMMON-LISP のシンボルとして intern・export し、
-//! `SpecialTable::set_by_symbol` で登録する。CLHS 3.1.2.1.2.2 は、マクロを
-//! 特殊形式として実装するなら同じ内容のマクロ定義も用意することを求めているが、
-//! まだ用意していない（TODO.md の「先送りしたもの」）。
+//! `SpecialTable::set_by_symbol` で登録する。CLHS 3.1.2.1.2.2 Macro Forms は、
+//! 処理系はマクロを特殊形式として実装してよいが、それは同じ働きのマクロ定義も
+//! 用意する場合に限る、と定めている。そのマクロ定義はまだ用意していない
+//! （TODO.md の「先送りしたもの」）。
 
 use chiba_lisp_core::control::{Control, ExitKind};
 use chiba_lisp_core::eval::{
@@ -18,7 +19,9 @@ use chiba_lisp_core::values::Values;
 use chiba_lisp_core::vm::Vm;
 
 /// `(defun name (params) . body)`。名前をシンボルの関数セルに書き込んで、
-/// その名前のシンボル自身を返す（CLHS の規定通り）。
+/// その名前のシンボル自身を返す（CLHS の Macro DEFUN の項は、構文を
+/// `(defun function-name lambda-list ...) => function-name` とし、定義した
+/// 関数の名前を返すと定めている）。
 pub fn defun(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
     let name_v = car(vm, args)?;
     let rest = cdr(vm, args)?;
