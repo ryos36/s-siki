@@ -6,7 +6,7 @@
 //! （`chiba_lisp_core::sexp::value_to_sexp` で `Sexp` にしてから印字する）。
 //!
 //! 例外として、`NIL` は `NIL` とここで出す（chiba-s-siki の `print` は `nil` と
-//! 出すため。大文字・小文字の扱いは TODO.md の「先送りしたもの」）。
+//! 出すため。大文字・小文字の扱いは TODO.md の技術 3）。
 
 use chiba_lisp_core::object::Object;
 use chiba_lisp_core::sexp::value_to_sexp;
