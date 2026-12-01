@@ -55,7 +55,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
 - パーサは **chumsky 0.13**（決め手は失敗位置の expected 集合を自動収集できること）。
 - Common Lisp 風: `:keyword`、`nil` ≡ `()` ≡ 偽、`t` は普通のシンボル。
 - 数値基数: `#x`/`#b`/`#o`/`#nr`（Common Lisp 風、例 `#16rFF`）。`0x`/`0b`/`0o`（C 風）は既定の `ReaderConfig::ansi()` では無効（`c_radix: false`）で、`ReaderConfig::tools()` を使ったときだけ有効になる。値は `Int` 格納・**出力は 10 進**。
-- **Scheme 固有構文は拒否**: `#t` `#f` `#nil` はパースエラー。`#(`（ベクタ）と `#\`（文字）は Scheme 固有ではなく ANSI Common Lisp の標準構文（CLHS 2.4.8.3 / 2.4.8.5）なので、既定（`ReaderConfig::ansi`）では受理する。
+- **Scheme 固有構文は拒否**: `#t` `#f` `#nil` はパースエラー。`#(`（ベクタ）と `#\`（文字）は Scheme 固有ではなく ANSI Common Lisp の標準構文（CLHS 2.4.8.3 Sharpsign Left-Parenthesis と 2.4.8.1 Sharpsign Backslash）なので、既定（`ReaderConfig::ansi`）では受理する。
 - **エラーも S式**: `read` の Err は `(:error :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))`。`:line`/`:col` は1始まりで `:span` の開始位置から算出。EOF は `:found nil`、複数はタグなしで `((:error ...) (:error ...) ...)`。
 - crate 間は path と version の両方を指定して依存する（3 crate とも crates.io に公開済み）。
 - **CLHS が処理系ごとに違ってよいとしている箇所は SBCL に合わせる**（2026-12-01 に決定）: 未規定（unspecified）、未定義（undefined）、処理系依存（implementation-dependent）、処理系定義（implementation-defined）、半標準（semi-standard。CLHS 13.1.7 の文字名など）といった、CLHS が処理系に委ねている箇所のうち、reader の読み方と printer の書き方は SBCL の挙動に合わせる。合わせたときや確かめたときは、処理系と版を記録する（例: SBCL 2.4.7）。

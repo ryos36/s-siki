@@ -53,7 +53,8 @@ ANSI では `defun`/`defmacro`/`handler-bind`/`handler-case` はマクロとし�
 ## 演算子の位置の `lambda`
 
 `((lambda (x) ...) 1)` のような、演算子の位置の `(lambda ...)`（lambda form）は評価の規則
-（CLHS 3.1.2.1.2.4）なので、`chiba-lisp-core/src/eval.rs` の `eval_cons` が直接扱う。値として渡すには
+（CLHS 3.1.2.1.2.4 Lambda Forms が、関数名の位置に lambda 式を置いたフォームを lambda form とし、
+その評価は lambda 式のレキシカルクロージャを与えた引数で funcall するのと同じ、と定めている）なので、`chiba-lisp-core/src/eval.rs` の `eval_cons` が直接扱う。値として渡すには
 `#'(lambda ...)` か `(function (lambda ...))` が要る。
 
 ## ラムダリストのキーワード
