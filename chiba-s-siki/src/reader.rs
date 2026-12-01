@@ -37,6 +37,8 @@ pub(crate) enum InvalidReason {
     InvalidRadix,
     /// `#nr` の桁に、その基数で使えない文字がある。
     InvalidDigit,
+    /// `#x`/`#b`/`#o`/`#nr` の値が、整数の表現（i64）に収まらない。
+    IntegerTooLarge,
     /// [`ReaderConfig`] で無効にした構文（ベクタ・文字・逆引用符）。
     DisabledSyntax,
     /// dotted pair の位置ではない単独の `.`。
@@ -62,6 +64,7 @@ impl InvalidReason {
             InvalidReason::UnknownCharacterName => "unknown-character-name",
             InvalidReason::InvalidRadix => "invalid-radix",
             InvalidReason::InvalidDigit => "invalid-digit",
+            InvalidReason::IntegerTooLarge => "integer-too-large",
             InvalidReason::DisabledSyntax => "disabled-syntax",
             InvalidReason::LoneDot => "lone-dot",
             InvalidReason::DotsOnly => "dots-only",
@@ -446,6 +449,25 @@ fn try_c_radix(s: &str) -> Option<Sexp> {
     Some(Sexp::Int(if negative { -v } else { v }))
 }
 
+/// `#x`/`#b`/`#o`/`#nr` の符号と桁を、`radix` 進の整数にする。
+/// 符号を付けたまま変換するので、i64 の最小値（`#x-8000000000000000`）も読める。
+/// 値が i64 に収まらなければ `:integer-too-large`、その基数で使えない文字が
+/// あれば `:invalid-digit` にする（`:text` は符号を含む桁）。
+fn radix_integer(sign: Option<char>, digits: &str, radix: u32) -> Result<Sexp, Invalid> {
+    let signed = match sign {
+        Some('-') => format!("-{digits}"),
+        _ => digits.to_string(),
+    };
+    i64::from_str_radix(&signed, radix)
+        .map(Sexp::Int)
+        .map_err(|err| match err.kind() {
+            std::num::IntErrorKind::PosOverflow | std::num::IntErrorKind::NegOverflow => {
+                Invalid::new(InvalidReason::IntegerTooLarge, signed.clone())
+            }
+            _ => Invalid::new(InvalidReason::InvalidDigit, signed.clone()),
+        })
+}
+
 /// `#\` に続く文字列を文字名として解釈する（複数文字のときだけ使う。
 /// 1文字だけならその文字をそのまま使うので、ここには来ない）。
 fn interpret_char_name(name: &str) -> Result<char, Invalid> {
@@ -528,25 +550,22 @@ fn value_parser_with<'a>(cfg: ReaderConfig) -> impl Parser<'a, &'a str, Sexp, Ex
             .ignore_then(one_of("xX"))
             .ignore_then(one_of("+-").or_not())
             .then(text::digits(16).at_least(1).to_slice())
-            .map(|(sign, digits): (Option<char>, &str)| {
-                let v = i64::from_str_radix(digits, 16).unwrap();
-                Sexp::Int(if sign == Some('-') { -v } else { v })
+            .validate(|(sign, digits): (Option<char>, &str), e, emitter| {
+                emit_invalid(radix_integer(sign, digits, 16), e.span(), emitter)
             });
         let cl_bin = just('#')
             .ignore_then(one_of("bB"))
             .ignore_then(one_of("+-").or_not())
             .then(text::digits(2).at_least(1).to_slice())
-            .map(|(sign, digits): (Option<char>, &str)| {
-                let v = i64::from_str_radix(digits, 2).unwrap();
-                Sexp::Int(if sign == Some('-') { -v } else { v })
+            .validate(|(sign, digits): (Option<char>, &str), e, emitter| {
+                emit_invalid(radix_integer(sign, digits, 2), e.span(), emitter)
             });
         let cl_oct = just('#')
             .ignore_then(one_of("oO"))
             .ignore_then(one_of("+-").or_not())
             .then(text::digits(8).at_least(1).to_slice())
-            .map(|(sign, digits): (Option<char>, &str)| {
-                let v = i64::from_str_radix(digits, 8).unwrap();
-                Sexp::Int(if sign == Some('-') { -v } else { v })
+            .validate(|(sign, digits): (Option<char>, &str), e, emitter| {
+                emit_invalid(radix_integer(sign, digits, 8), e.span(), emitter)
             });
         // #nr（n 進）。n は 10 進で 2〜36 の基数、r/R の後に符号・桁が続く
         // （例: #16rFF、#2r1010、#3r-21）。
@@ -563,13 +582,12 @@ fn value_parser_with<'a>(cfg: ReaderConfig) -> impl Parser<'a, &'a str, Sexp, Ex
             )
             .validate(
                 |((radix_str, sign), digits): ((&str, Option<char>), &str), e, emitter| {
-                    let radix: u32 = radix_str.parse().unwrap();
-                    let result = if !(2..=36).contains(&radix) {
-                        Err(Invalid::new(InvalidReason::InvalidRadix, radix_str))
-                    } else {
-                        i64::from_str_radix(digits, radix)
-                            .map(|v| Sexp::Int(if sign == Some('-') { -v } else { v }))
-                            .map_err(|_| Invalid::new(InvalidReason::InvalidDigit, digits))
+                    // 基数が u32 に収まらないときも、2〜36 の範囲外と同じ誤りにする。
+                    let result = match radix_str.parse::<u32>() {
+                        Ok(radix) if (2..=36).contains(&radix) => {
+                            radix_integer(sign, digits, radix)
+                        }
+                        _ => Err(Invalid::new(InvalidReason::InvalidRadix, radix_str)),
                     };
                     emit_invalid(result, e.span(), emitter)
                 },

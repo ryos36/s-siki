@@ -318,6 +318,34 @@ mod tests {
             ("#\\Del", "unknown-character-name", Some("Del")),
             ("#40r1", "invalid-radix", Some("40")),
             ("#2r12", "invalid-digit", Some("12")),
+            // 基数が u32 に収まらなくても panic せず、範囲外の基数と同じ誤りにする。
+            ("#99999999999r1", "invalid-radix", Some("99999999999")),
+            // 値が i64 に収まらなくても panic しない。
+            (
+                "#xFFFFFFFFFFFFFFFFFFFF",
+                "integer-too-large",
+                Some("FFFFFFFFFFFFFFFFFFFF"),
+            ),
+            (
+                "#x-8000000000000001",
+                "integer-too-large",
+                Some("-8000000000000001"),
+            ),
+            (
+                "#b11111111111111111111111111111111111111111111111111111111111111111",
+                "integer-too-large",
+                Some("11111111111111111111111111111111111111111111111111111111111111111"),
+            ),
+            (
+                "#o7777777777777777777777",
+                "integer-too-large",
+                Some("7777777777777777777777"),
+            ),
+            (
+                "#16rFFFFFFFFFFFFFFFFFFFF",
+                "integer-too-large",
+                Some("FFFFFFFFFFFFFFFFFFFF"),
+            ),
             ("..", "dots-only", Some("..")),
             ("a:b:c", "invalid-colons", Some("a:b:c")),
             ("::foo", "empty-package-name", Some("::foo")),
@@ -337,6 +365,15 @@ mod tests {
             assert_eq!(get(&err, "found"), None, "{src}: {err:?}");
             assert_eq!(get(&err, "expected"), None, "{src}: {err:?}");
         }
+    }
+
+    #[test]
+    fn radix_integer_reads_the_i64_limits() {
+        // 符号を付けたまま変換するので、i64 の最小値も読める。
+        assert_eq!(read("#x-8000000000000000"), Ok(Sexp::Int(i64::MIN)));
+        assert_eq!(read("#16r-8000000000000000"), Ok(Sexp::Int(i64::MIN)));
+        assert_eq!(read("#x7FFFFFFFFFFFFFFF"), Ok(Sexp::Int(i64::MAX)));
+        assert_eq!(read("#x+FF"), Ok(Sexp::Int(255)));
     }
 
     #[test]
