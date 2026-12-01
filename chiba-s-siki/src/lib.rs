@@ -17,10 +17,13 @@ use chumsky::error::RichReason;
 /// 成功すれば `Ok(Sexp)`、失敗すれば**エラーも S式**で返す。エラーの種類は
 /// `:kind` で示し、種類ごとに持つ項目が違う:
 /// ```text
-/// (:error :kind :end-of-input    :span (開始 終了) :line 行 :col 列 :expected ("候補" ...))
-/// (:error :kind :unexpected-char :span (開始 終了) :line 行 :col 列 :found "文字" :expected ("候補" ...))
-/// (:error :kind :invalid         :span (開始 終了) :line 行 :col 列 :reason :種類 :text "対象")
+/// (:ERROR :KIND :END-OF-INPUT    :SPAN (開始 終了) :LINE 行 :COL 列 :EXPECTED ("候補" ...))
+/// (:ERROR :KIND :UNEXPECTED-CHAR :SPAN (開始 終了) :LINE 行 :COL 列 :FOUND "文字" :EXPECTED ("候補" ...))
+/// (:ERROR :KIND :INVALID         :SPAN (開始 終了) :LINE 行 :COL 列 :REASON :種類 :TEXT "対象")
 /// ```
+/// キーワードの名前は大文字（`Sexp::Keyword("ERROR")` など）。既定の設定で読んだ
+/// キーワードと同じ形なので、[`print`] で印字して [`read`] で読み直すと同じ S式に
+/// 戻る。以下の説明では、読むときに大文字に変換される小文字の表記で書く。
 /// - `:end-of-input`: 入力が途中で尽きた（閉じ括弧を待っているなど）。続きの入力があれば読めるかもしれない
 /// - `:unexpected-char`: そこで許されない文字があった
 /// - `:invalid`: 構文としては読めたが、その後の検査で誤りと分かった（未知の文字名など）。
@@ -69,7 +72,11 @@ fn errors_to_sexp(src: &str, errs: &[ReadError<'_>]) -> Sexp {
 fn error_to_sexp(src: &str, e: &ReadError<'_>) -> Sexp {
     let span = e.span();
     let (line, col) = line_col(src, span.start);
-    let kw = |s: &str| Sexp::Keyword(s.to_string());
+    // キーワードの名前は大文字にする。既定の設定（readtable-case :upcase）で
+    // `(:error :kind ...)` と書いたものを読むと名前は大文字になるので、
+    // 読んだものと同じ `Sexp` になり、既定の printer では `(:ERROR :KIND ...)`
+    // と出る。ソースでは読みやすさのため小文字で書き、ここで変換する。
+    let kw = |s: &str| Sexp::Keyword(s.to_uppercase());
     let expected = || -> Sexp {
         Sexp::List(
             e.expected()
@@ -249,8 +256,10 @@ mod tests {
 
     // ---- エラーが構造化 S式であること ----
 
+    /// エラーの S式のキーワード。名前は大文字（`error_to_sexp` と同じ）なので、
+    /// テストでは小文字で書き、ここで大文字にする。
     fn kw(s: &str) -> Sexp {
-        Sexp::Keyword(s.to_string())
+        Sexp::Keyword(s.to_uppercase())
     }
 
     /// 1 件のエラー `(:error :k1 v1 :k2 v2 ...)` の、keyword `key` の値。無ければ None。
@@ -602,6 +611,16 @@ mod tests {
     fn error_is_printable_as_sexp() {
         // エラーも S式なので printer で整形できる。
         let err = read("#t").unwrap_err();
-        assert!(print(&err).starts_with("(:error :kind :unexpected-char :span "));
+        assert!(print(&err).starts_with("(:ERROR :KIND :UNEXPECTED-CHAR :SPAN "));
+    }
+
+    #[test]
+    fn printed_error_reads_back_as_the_same_sexp() {
+        // キーワードの名前が大文字なので、既定の設定で印字して読み直すと、
+        // 同じ S式に戻る。
+        for src in ["#t", "(unclosed", "#\\Spce", "(#\\Spce #\\Retrun)"] {
+            let err = read(src).unwrap_err();
+            assert_eq!(read(&print(&err)), Ok(err.clone()), "{src}");
+        }
     }
 }

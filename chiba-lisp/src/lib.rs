@@ -86,7 +86,7 @@ pub fn repl<R: BufRead, W: Write>(mut input: R, out: &mut W) -> io::Result<()> {
 }
 
 /// reader のエラー S式が「入力の途中で尽きた」ことだけを示しているか。
-/// エラーが `(:error :kind :end-of-input ...)` の 1 件だけなら、閉じ括弧などを
+/// エラーが `(:ERROR :KIND :END-OF-INPUT ...)` の 1 件だけなら、閉じ括弧などを
 /// 待っている途中とみなし、続きの行を読み足す（複数行入力）。
 ///
 /// 複数のエラーが並んだタグなしリストは、`:end-of-input` を含んでいても
@@ -98,16 +98,16 @@ fn is_incomplete_input(err: &Sexp) -> bool {
     let Sexp::List(items) = err else {
         return false;
     };
-    if items.first() != Some(&Sexp::Keyword("error".to_string())) {
+    if items.first() != Some(&Sexp::Keyword("ERROR".to_string())) {
         return false;
     }
     let Some(kind_pos) = items
         .iter()
-        .position(|v| *v == Sexp::Keyword("kind".to_string()))
+        .position(|v| *v == Sexp::Keyword("KIND".to_string()))
     else {
         return false;
     };
-    items.get(kind_pos + 1) == Some(&Sexp::Keyword("end-of-input".to_string()))
+    items.get(kind_pos + 1) == Some(&Sexp::Keyword("END-OF-INPUT".to_string()))
 }
 
 /// ファイルを読み込み、中の全フォームを順に評価する（バッチ実行）。
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn parse_error_is_printed_as_sexp() {
         let out = run("#t\n");
-        assert!(out.contains(":error"), "出力: {out:?}");
+        assert!(out.contains(":ERROR"), "出力: {out:?}");
     }
 
     #[test]
@@ -537,7 +537,7 @@ mod tests {
         // #t はどれだけ行を継ぎ足しても閉じない構文エラーなので、
         // 次の行を待たずにその場でエラー表示するはず。
         let out = run("#t\n(+ 1 2)\n");
-        assert!(out.contains(":error"), "出力: {out:?}");
+        assert!(out.contains(":ERROR"), "出力: {out:?}");
         assert!(out.contains("3"), "続く行は普通に評価されるはず: {out:?}");
     }
 
@@ -551,7 +551,7 @@ mod tests {
         // #\Spce は、標準の文字名 Space の綴り間違い（未知の文字名）。
         for bad in [":", "(. b)", "foo::", "#\\Spce", "99999999999999999999"] {
             let out = run(&format!("{bad}\n(+ 1 2)\n"));
-            assert!(out.contains(":kind :invalid"), "{bad}: 出力: {out:?}");
+            assert!(out.contains(":KIND :INVALID"), "{bad}: 出力: {out:?}");
             assert!(
                 out.contains("> 3\n"),
                 "{bad}: 続く行は評価されるはず: {out:?}"
@@ -566,7 +566,7 @@ mod tests {
         // （#\Spce は、標準の文字名 Space の綴り間違い）
         let out = run("(#\\Spce\n)\n");
         assert!(
-            out.contains(":reason :unknown-character-name"),
+            out.contains(":REASON :UNKNOWN-CHARACTER-NAME"),
             "出力: {out:?}"
         );
     }
@@ -577,7 +577,7 @@ mod tests {
         // :end-of-input を含んでいても、その場で表示する。
         let out = run("#\\Spce (\n(+ 1 2)\n");
         assert!(
-            out.contains(":reason :unknown-character-name"),
+            out.contains(":REASON :UNKNOWN-CHARACTER-NAME"),
             "出力: {out:?}"
         );
         assert!(out.contains("> 3\n"), "続く行は評価されるはず: {out:?}");
@@ -612,7 +612,7 @@ mod tests {
         let out = String::from_utf8(out).unwrap();
         std::fs::remove_file(&path).ok();
 
-        assert!(out.contains(":error"), "出力: {out:?}");
+        assert!(out.contains(":ERROR"), "出力: {out:?}");
     }
 
     #[test]
