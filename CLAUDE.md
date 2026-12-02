@@ -26,7 +26,7 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
   - `src/special.rs` … ANSI の 25 個の特殊形式の実装
   - `src/operators.rs` … ANSI ではマクロだが特殊形式と同じ形で注入する演算子（defun/defmacro/handler-bind/handler-case）。`runtime.rs` が COMMON-LISP のシンボルで登録する
   - `src/numeric.rs` `src/builtins.rs` … 組み込み関数
-  - `src/printer.rs` … `Value` を文字列に変換（リストはここでたどり、アトムの表記は chiba-s-siki の `print` に任せる。`NIL` と `#<FUNCTION ...>` はここで出す）
+  - `src/printer.rs` … `Value` を文字列に変換（リストはここでたどり、アトムの表記は `NIL` も含めて chiba-s-siki の `print` に任せる。`Sexp` にできない値の `#<FUNCTION ...>` と `#<UNBOUND>` はここで出す）
   - `src/runtime.rs` … `chiba_lisp_core::boot::make_vm` に特殊形式・組み込み関数を配線した `Vm` を作る
   - `src/lib.rs` … REPL 本体（`repl`）。`src/main.rs` は標準入出力に繋ぐだけ
 - `lexpr-viewer/` `winnow-viewer/` … ライブラリ選定の比較プロトタイプ（参考保存。本体ではない）

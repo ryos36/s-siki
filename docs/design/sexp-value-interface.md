@@ -22,7 +22,7 @@
 
 | crate | 持っているもの | 依存先 |
 |---|---|---|
-| chiba-s-siki | 文字列と `Sexp` の相互変換（`read`/`read_all`/`print`）、reader の設定 | chumsky 0.13 |
+| chiba-s-siki | 文字列と `Sexp` の相互変換（`read`/`read_with`/`read_all`/`print`/`print_with`）、reader と printer の設定 | chumsky 0.13 |
 | chiba-lisp-core | 内部形式の `Value`、ヒープ、GC、シンボル、パッケージ、環境、`eval`/`apply` の骨格、`Sexp` と `Value` の相互変換（`src/sexp.rs`） | chiba-s-siki（chumsky も間接的に入る） |
 | chiba-lisp | 特殊形式、特殊形式と同じ形で注入する演算子（`src/operators.rs`: defun/defmacro/handler-bind/handler-case）、組み込み関数、逆引用符の展開（`src/bridge.rs`）、`Value` の printer（`src/printer.rs`）、REPL `cbcl` | chiba-s-siki、chiba-lisp-core |
 
@@ -41,6 +41,6 @@
 1. `Sexp` と `Value` の対応は chiba-lisp-core が持つ（`chiba_lisp_core::sexp`）。
 2. `Sexp` から `Value` はすべての型（ベクタを除く）を扱う。逆引用符の展開は、言語の側（chiba-lisp）から関数として受け取る。
 3. `Value` から `Sexp` は、今はアトムだけ。cons、関数オブジェクト、`Marker` はエラー。シンボルは `COMMON-LISP-USER` から見た形にする（`*package*` が無いため固定）。
-4. 値の表記の規則は chiba-s-siki の `print` に一本化した。例外は `NIL`（printer.rs が `NIL` と出す）と、`Sexp` にできない値（`#<FUNCTION ...>`、`#<UNBOUND>`）。
+4. 値の表記の規則は chiba-s-siki の `print` に一本化した。`NIL` も `print` が書く（2026-12-02 から）。例外は `Sexp` にできない値（`#<FUNCTION ...>`、`#<UNBOUND>`）で、chiba-lisp の printer.rs が出す。関数の名前は `print` で書く。
 
 先送りしたもの（cons の変換、大文字・小文字、エスケープ表示、`*package*` など）は TODO.md の各項目（「`*package*`」「共有と循環の扱い」など）を参照。大文字・小文字とエスケープ表示は 2026-12-02 に行った（docs/internal/adr/0003-symbol-case-and-escape.md）。

@@ -28,7 +28,7 @@ float になる）、複素数、配列・ベクタ（`#(...)` はリーダが�
 ## 機能
 
 入れ子の逆引用符、`symbol-macrolet` で導入した名前への `setq`、`*package*`、`defpackage`
-`in-package`、`load`、`eval` 関数、REPL の入力履歴（上矢印）。
+`in-package`、`load`、`eval` 関数、REPL の入力履歴（上矢印）、大文字・小文字の扱いを変える手段（`*print-case*`、`readtable-case`。読むときは大文字に変換し、表示は大文字に固定）。
 
 ## GC
 

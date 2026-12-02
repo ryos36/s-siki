@@ -20,7 +20,7 @@ match read("#t") {
 
 大文字・小文字を変換しない、C 風の基数（`0x` など）を受け付けるといった読み方が要る場合は、
 `read_with` と `ReaderConfig::tools()` を使う（`ansi()` との違いと、0.2.0 との違いは
-`ReaderConfig::tools` の説明を参照）。ファイル中の複数フォームをまとめて読むには `read_all` を使う。
+`ReaderConfig::tools` の説明を参照）。ファイル中の複数フォームをまとめて読むには `read_all` を使う。印字の設定（読み直すときの `ReaderConfig` と、大文字・小文字の書き方）を変えるには、`print_with` に `PrinterConfig` を渡す。
 
 ```rust
 use chiba_s_siki::{read_with, read_all, ReaderConfig};
