@@ -93,9 +93,9 @@ fn eval_cons(vm: &mut Vm, c: ConsId, env: EnvId) -> Result<Values, Control> {
 
     if let Value::Symbol(sym) = op {
         if let Some(sop) = vm.heap.symbol(sym).special_op {
-            // chiba-lisp 側がまだ実体を vm.specials に登録していない特殊形式
-            // （flet/labels 等、第5段階以降で足す分）は、コード側の不具合
-            // ではなくユーザの入力として扱い、PROGRAM-ERROR をシグナルする。
+            // 言語の側（chiba-lisp）が実体を vm.specials に登録していない特殊形式は、
+            // コード側の不具合ではなくユーザの入力として扱い、PROGRAM-ERROR を
+            // シグナルする。
             let Some(f) = vm.specials.get(sop) else {
                 return Err(signal_error(vm, "PROGRAM-ERROR", op));
             };

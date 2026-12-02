@@ -7,8 +7,8 @@
 //!   （CLHS 22.1.3.3 Printing Symbols は、`*print-escape*` が真のとき、同じ
 //!   readtable で読み直して同じシンボルになるように、必要ならエスケープして
 //!   書くと定めている）。どの名前をエスケープするか、大文字・小文字をどう書くかは
-//!   SBCL 2.4.7 に合わせる（CLAUDE.md の「CLHS が処理系ごとに違ってよいと
-//!   している箇所は SBCL に合わせる」）。
+//!   SBCL 2.4.7 に合わせる（CLHS が処理系ごとに違ってよいとしている箇所は、
+//!   SBCL に合わせる方針）。
 //! - 文字列はエスケープを復元（`\\` `\"` `\n` `\t` `\r`）。
 //! - 浮動小数は必ず小数点を含む形で出し、読み戻しても Float になるようにする。
 
@@ -257,8 +257,7 @@ fn char_name(c: char) -> String {
         // CLHS 13.1.7 Character Names に名前が無い文字（13.1.7 が挙げるのは Newline、
         // Space と、半標準の Rubout、Page、Tab、Backspace、Return、Linefeed だけ）。
         // SBCL 2.4.7 の印字（#\Nul）に合わせる
-        // （CLAUDE.md の「CLHS が処理系ごとに違ってよいとしている箇所は SBCL に
-        // 合わせる」）。
+        // （CLHS が処理系ごとに違ってよいとしている箇所は、SBCL に合わせる方針）。
         '\0' => "Nul".to_string(),
         c => c.to_string(),
     }

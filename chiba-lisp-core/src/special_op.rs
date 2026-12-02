@@ -1,8 +1,8 @@
 //! ANSI Common Lisp の特殊形式（PAIP が挙げる25個）の識別子。
 //!
-//! 判定はシンボルの `SymbolCell::special_op` を見るだけで済む。実際の
-//! 評価（`SpecialFn` によるディスパッチ）は評価器を作る段階で足す。ここでは
-//! ブート時に25個の特殊形式シンボルへこの識別子を割り当てるところまでを扱う。
+//! 判定はシンボルの `SymbolCell::special_op` を見るだけで済む。評価は、言語の
+//! 側（chiba-lisp）が `SpecialTable` に登録した `SpecialFn` で行う。ブート時に、
+//! 25個の特殊形式シンボルへこの識別子を割り当てる。
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]

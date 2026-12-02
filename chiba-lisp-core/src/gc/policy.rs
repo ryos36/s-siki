@@ -7,7 +7,7 @@ use crate::vm::Vm;
 pub enum SafePoint {
     /// 割り当て安全点: `Vm::cons` / `Vm::alloc_object` の入口。
     Alloc,
-    /// 評価安全点: `Vm::eval` の入口（第3段階以降で使う）。
+    /// 評価安全点: `eval` の入口。
     EvalStep,
 }
 

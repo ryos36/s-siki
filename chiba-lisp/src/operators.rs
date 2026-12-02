@@ -86,8 +86,8 @@ fn eval_handler_bindings(
 }
 
 /// `(handler-case protected-form (type (var) . body)*)`。
-/// handler-bind と block/return-from の合成として組み立てる（多くの CL
-/// 実装が handler-case を実際にこの形で handler-bind の上に定義している）。
+/// handler-bind と block/return-from の合成として組み立てる（多くの Common Lisp
+/// 処理系が handler-case を実際にこの形で handler-bind の上に定義している）。
 /// 節ごとに `(var) (return-from <block> (progn . body))` というクロージャを
 /// 作って vm.handlers に積み、一致したハンドラの中の return-from が
 /// ここで確立した block まで非局所脱出して節の結果を返す。

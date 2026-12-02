@@ -6,9 +6,9 @@
 //! 出口かどうか」を判定する（クロージャに包んで exits の外へ持ち出した
 //! block への `return-from` は control-error になる）。
 //!
-//! special 変数の動的束縛を巻き戻す `DynMark` はまだ無い（`progv` を
-//! 実装する段階で足す。今は setq がシンボルの値セルを直接書き換えるだけで、
-//! 巻き戻すべき一時的な動的束縛という概念自体が無いため）。
+//! special 変数の動的束縛を巻き戻すための専用の仕組みは持たない。`progv` は
+//! 言語の側（chiba-lisp）で、シンボルの値セルを保存しておき、本体を評価した後に
+//! 戻している。
 
 use crate::gc::RootMark;
 use crate::value::Value;

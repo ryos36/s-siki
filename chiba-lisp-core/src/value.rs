@@ -17,7 +17,7 @@ pub struct SymId(pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct ObjId(pub u32);
 
-/// レキシカル環境の識別子。第3段階（環境の実装）まで型だけを先に置く。
+/// レキシカル環境の識別子（`EnvArena` の添字）。
 /// Value のバリアントではないので値空間には現れない。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct EnvId(pub u32);

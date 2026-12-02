@@ -490,7 +490,7 @@ mod tests {
     #[test]
     fn every_exponent_marker_reads_as_double() {
         // e、s、f、d、l とその大文字は、どれも指数の記号として読み、倍精度にする
-        // （cbcl の浮動小数の表現は倍精度 1 つ）。
+        // （この crate の浮動小数 `Sexp::Float` の表現は倍精度 1 つ）。
         for (src, same_as) in [
             ("1d0", "1e0"),
             ("1.5s0", "1.5e0"),

@@ -409,7 +409,7 @@ pub(crate) const NIL_NAME: &str = "NIL";
 ///
 /// 整数の構文に合うのに i64 に収まらないときは、シンボルにせず
 /// `:integer-too-large` の誤りにする（CLHS では整数の大きさに上限が無く、
-/// SBCL は多倍長整数として読む。cbcl は多倍長整数を持たないので、黙って
+/// SBCL は多倍長整数として読む。`Sexp` は多倍長整数を持たないので、黙って
 /// シンボルとして読むのではなく、読めないことを知らせる）。
 fn try_number(s: &str) -> Result<Option<Sexp>, Invalid> {
     let chars: Vec<char> = s.chars().collect();
@@ -444,7 +444,7 @@ fn try_number(s: &str) -> Result<Option<Sexp>, Invalid> {
 
     // 指数の記号。CLHS 2.3.2.2 Syntax of a Float は、e、s、f、d、l とその大文字を
     // 指数の記号とし、e は既定の形式、s、f、d、l はそれぞれ short-float、
-    // single-float、double-float、long-float を表すと定めている。cbcl の浮動小数の
+    // single-float、double-float、long-float を表すと定めている。`Sexp::Float` の
     // 表現は倍精度 1 つだけで、どの記号でも倍精度として読む。CLHS の型
     // SHORT-FLOAT, SINGLE-FLOAT, DOUBLE-FLOAT, LONG-FLOAT のページは、表現が 4 つより
     // 少なくてよく、1 つだけなら 1 つの値が 4 つの型すべてに同時に属するとしている。

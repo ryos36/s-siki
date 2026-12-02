@@ -27,7 +27,7 @@ pub enum Code {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FunctionKind {
     Function,
-    /// マクロ展開関数（第5段階以降で使う。今は構築しない）。
+    /// マクロ展開関数（`eval::make_macro` が作る）。
     Macro,
 }
 

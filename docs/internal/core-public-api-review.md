@@ -81,7 +81,7 @@
 
 ## Rust の構造体に `Value` を持ち続ける手段
 
-試し実装では、`(:vreg ...)` の一部の `Value` を Rust の構造体に入れて持った。この持ち方について、chiba-lisp-core のソースで確かめた。
+試し実装では、アプリのデータの一部の `Value` を Rust の構造体に入れて持った。この持ち方について、chiba-lisp-core のソースで確かめた。
 
 今の chiba-lisp-core にある仕組み:
 

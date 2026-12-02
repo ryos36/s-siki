@@ -1,7 +1,7 @@
 //! 値空間のアリーナ3本（cons・シンボル・その他オブジェクト）と GC の会計。
 //!
-//! 環境（`EnvArena`）は Value ではないのでここには含めない。第3段階で
-//! `Vm` 直下の別フィールドとして足す。
+//! 環境（`EnvArena`）は Value ではないのでここには含めない。`Vm` 直下の
+//! 別フィールド（`Vm::envs`）に置く。
 
 use crate::cons::ConsArena;
 use crate::object::{LispString, ObjArena, Object};
