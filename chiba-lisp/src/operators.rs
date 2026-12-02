@@ -19,9 +19,8 @@ use chiba_lisp_core::values::Values;
 use chiba_lisp_core::vm::Vm;
 
 /// `(defun name (params) . body)`。名前をシンボルの関数セルに書き込んで、
-/// その名前のシンボル自身を返す（CLHS の Macro DEFUN の項は、構文を
-/// `(defun function-name lambda-list ...) => function-name` とし、定義した
-/// 関数の名前を返すと定めている）。
+/// その名前のシンボル自身を返す（CLHS の Macro DEFUN の項は、defun が
+/// 定義した関数の名前を返すと定めている）。
 pub fn defun(vm: &mut Vm, args: Value, env: EnvId) -> Result<Values, Control> {
     let name_v = car(vm, args)?;
     let rest = cdr(vm, args)?;
