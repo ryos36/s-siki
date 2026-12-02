@@ -15,7 +15,7 @@
 ### 各 crate の立ち位置
 
 - **chiba-s-siki**: 文字列と S 式（`Sexp`）を相互に変換するライブラリ。構文だけを扱い、単独で使える。
-- **chiba-lisp-core**: 評価器の土台。内部形式の `Value`、ヒープ、GC、パッケージを持ち、`Sexp` と `Value` の相互変換を提供する。言語仕様（特殊形式・組み込み関数）は持たない。
+- **chiba-lisp-core**: 評価器の土台。内部形式の `Value`、ヒープ、GC、パッケージを持ち、`Sexp` と `Value` の相互変換を提供する。言語仕様（特殊形式・組み込み関数）は持たない。外から使える API として公開する方針（2026-12-02 に決定）。今の形はその API として成り立っていない（[docs/internal/core-public-api-review.md](../internal/core-public-api-review.md)）。整備は TODO.md の「chiba-lisp-core の公開 API の整備」。
 - **chiba-lisp**: 言語仕様（特殊形式・組み込み関数・逆引用符の展開）を chiba-lisp-core に加え、REPL `cbcl` を提供する Lisp 処理系の本体。
 
 ### 各 crate の役割
