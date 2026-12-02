@@ -44,7 +44,7 @@ push していないコミットは `git log --oneline origin/main..main` で確
 - **`Sexp` を操作する関数の置き場所**: `car`/`mapcar`/`getf` などを `Sexp` に対して使う関数が、3 crate のどれにも無い。`Sexp` を扱う外部の利用者は各自で実装することになる。
    - S 式にする目的は、あとでマクロや評価を取り入れられる広がりにある。アプリが今マクロや評価を使っているかどうかで、置き場所や `Value` で持つかどうかを決めない。
    - 2026-12-02 の試し実装（docs/internal/core-public-api-review.md）から言えるのは、`Value` の読み取りと構築の関数が chiba-lisp-core に要ること（「chiba-lisp-core の公開 API の整備」）。`Sexp` を操作する関数を別に置くかどうかは、まだ決まらない。
-- **chiba-lisp-core の公開 API の整備**: 外から使える API として公開する方針（2026-12-02 に決定）。今の形はその API として成り立っていない。次の公開（0.0.2）には入れず、後の版で行う。詳細は docs/internal/core-public-api-review.md。
+- **chiba-lisp-core の公開 API の整備**: 外から使える API として公開する方針（2026-12-02 に決定）。今の形はその API として成り立っていない。0.0.2 には入れなかった。後の版で行う。詳細は docs/internal/core-public-api-review.md。
    - `Value` から `Sexp` への変換で cons を扱う（「共有と循環の扱い」）。
    - 読み取りの関数を `&Vm` で呼べる形で用意する（car、cdr、リストの展開、キーワードの名前、シンボルの名前、文字列の取り出し）。エラーは `Control` ではなく通常の `Result` で返す。今は `vm.heap` を直接使う必要がある。`eval::car`/`cdr`/`list_to_vec` は `&mut Vm` が要り、エラーをコンディションの通知で返すので、読み取りだけの処理では使えない。
    - キーワードかどうかを判定する関数を用意する。`eval::symbol_named` はパッケージを見ないので、`:foo` と `foo` を区別できない。
@@ -63,31 +63,18 @@ push していないコミットは `git log --oneline origin/main..main` で確
 - **reader の大文字・小文字の変換と空の名前（SBCL との違い）**: (1) 大文字が 1 文字に決まらない文字（`ß` など）を大文字の 1 文字目に変換している（`ß` が `S` になる。SBCL 2.4.7 は変換しない）。(2) 名前が空のキーワード `:||` を読めない（`:` と同じ `:empty-keyword` の誤りになる。SBCL 2.4.7 は読める）。printer は `:||` と書くので、往復しない。詳しくは docs/internal/adr/0003-symbol-case-and-escape.md。
 - **REPL 履歴**: 上矢印での入力履歴呼び出しなど（複数行入力は対応済み）。
 - **エラーの表示**: REPL は reader のエラーの S式をそのまま表示している。`:reason` から文言を作る仕組みが無い。`:expected` の候補は chumsky の内部表示のままで英語。
-- **多倍長整数**（機能の追加。0.5.0 には入れない）: CLHS では整数の大きさに上限が無く、SBCL は多倍長整数として読む。cbcl は今は i64 に収まらない整数を reader のエラー（`:integer-too-large`）にし、計算で溢れると `ARITHMETIC-ERROR` にしている。対応するには、`Sexp` と `Value` の整数の型、四則演算などの組み込み関数、`Sexp` と `Value` の変換、printer に手が入り、chiba-s-siki の公開 API も変わる。
+- **多倍長整数**（機能の追加）: CLHS では整数の大きさに上限が無く、SBCL は多倍長整数として読む。cbcl は今は i64 に収まらない整数を reader のエラー（`:integer-too-large`）にし、計算で溢れると `ARITHMETIC-ERROR` にしている。対応するには、`Sexp` と `Value` の整数の型、四則演算などの組み込み関数、`Sexp` と `Value` の変換、printer に手が入り、chiba-s-siki の公開 API も変わる。
 
 ## 運用（優先順位の順）
 
-1. **次の公開（版を上げる）**: 下の「版の計画」の 0.5.0 に入れるものは揃っている。
-   - chiba-s-siki: 0.5.0。0.4.0 にしたときと同じ基準（出力が変わる変更を含むなら 2 番目の数字を上げる。`d6e9052`）を当てる。変更点は「懸念・注意」の「公開済みの版との違い」。
-   - chiba-lisp-core: 0.0.2。API が変わった（`sexp` モジュール、`SpecialTable` のシンボルでの登録など）。位置づけは、外から使える API として公開する方針に変わった（2026-12-02）。0.0.2 は、位置づけの文言（Cargo.toml の `description`、README、説明書の第 15 章）を方針に合わせて「公開 API は整備中」と直して公開する。技術の「chiba-lisp-core の公開 API の整備」そのものは 0.0.2 に入れず、後の版で行う（2026-12-02 に決定）。
-   - chiba-lisp: 0.2.0。出力と評価の挙動が変わった（「公開済みの版との違い」）。
-   - 3 crate 共通: ソースのコメントと CLAUDE.md で、`#\` の構文の根拠の CLHS の節番号を 2.4.8.5 から 2.4.8.1 に直した（2.4.8.5 は `#:` の節）。公開済みの版には誤った番号が残っている。挙動には関係しない。
-   - 依存の追従: chiba-lisp-core → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-lisp-core を `"=0.0.1"` から `"=0.0.2"` に。
-2. **文書の出力例を自動で照合する仕組み**: 今は `tools/doccheck.py`（`docs/manual/` と `chiba-lisp/README.md` の `cbcl>` の例を REPL で実行し、載っている出力と比べる）と `tools/compare.py`（2 回分の結果を比べる）を手で実行している。どちらも Python で、cargo test に含まれず CI では動かない。cargo test の中で動き、CI で毎回確かめられる形にする。
-3. **ローカルのブランチ `refactor/crate-boundary` を削除する（2026-12-08 以降）**: コミットはすべて main に入っている（`git merge-base --is-ancestor refactor/crate-boundary main` が成功する）。2026-12-01 に、1 週間ほど残してから削除すると決めた。削除は `git branch -d refactor/crate-boundary`（main に入っていないコミットがあれば拒否される）。
+1. **文書の出力例を自動で照合する仕組み**: 今は `tools/doccheck.py`（`docs/manual/` と `chiba-lisp/README.md` の `cbcl>` の例を REPL で実行し、載っている出力と比べる）と `tools/compare.py`（2 回分の結果を比べる）を手で実行している。どちらも Python で、cargo test に含まれず CI では動かない。cargo test の中で動き、CI で毎回確かめられる形にする。
+2. **ローカルのブランチ `refactor/crate-boundary` を削除する（2026-12-08 以降）**: コミットはすべて main に入っている（`git merge-base --is-ancestor refactor/crate-boundary main` が成功する）。2026-12-01 に、1 週間ほど残してから削除すると決めた。削除は `git branch -d refactor/crate-boundary`（main に入っていないコミットがあれば拒否される）。
 
 ## 版の計画（2026-12-02 に決定）
 
-### 0.5.0 に入れるもの
+公開済みの最新の版は、chiba-s-siki 0.5.0、chiba-lisp-core 0.0.2、chiba-lisp 0.2.0（「公開済みの版との違い」）。
 
-- 2026-12-02 までに直したもの（エラーの形式、数の読み方、文字名 `Del` など。一覧は「懸念・注意」の「公開済みの版との違い」）
-- 大文字・小文字の扱いとシンボルのエスケープ表示（判断は docs/internal/adr/0003-symbol-case-and-escape.md）
-
-これらを入れた chiba-s-siki 0.5.0、chiba-lisp 0.2.0、chiba-lisp-core 0.0.2 を公開する（運用の「次の公開」）。
-
-理由: 技術の「順序が決まっているもの」の項目のうち、chiba-s-siki の出力と API を変えるのは「大文字・小文字の扱いとシンボルのエスケープ表示」だけだった。これを 0.5.0 に入れておけば、chiba-s-siki の互換性のない変更を 1 回にまとめられる。
-
-### 0.5.0 の後
+### 次の版
 
 - 「prelude 機構」と「コンディションシステムの残り」は chiba-lisp の中で完結するので、chiba-lisp の次の版（0.3.0 など）に入れる。chiba-s-siki の版は上がらない。
 
@@ -115,22 +102,6 @@ push していないコミットは `git log --oneline origin/main..main` で確
 
 ### 公開済みの版との違い
 
-公開済みの版は chiba-s-siki 0.4.0、chiba-lisp-core 0.0.1、chiba-lisp 0.1.0（2026-08-07 に公開。git タグ `chiba-s-siki-v0.4.0`、`chiba-lisp-core-v0.0.1`、`chiba-lisp-v0.1.0`）。公開済みの各版の中では、説明書と挙動は一致している。食い違うのは、crates.io の説明を読んだ人がリポジトリの最新を使う場合（またはその逆）。運用の「次の公開」の変更点の一覧として使う。
+公開済みの版は chiba-s-siki 0.5.0、chiba-lisp-core 0.0.2、chiba-lisp 0.2.0（2026-12-02 に公開。git タグ `chiba-s-siki-v0.5.0`、`chiba-lisp-core-v0.0.2`、`chiba-lisp-v0.2.0`）。各版での変更点は、各 crate の CHANGELOG.md に書く。
 
-- chiba-lisp 0.1.0 との違い:
-   - シンボルを読み直せる形で表示する。小文字を含む名前などを `|foo|` のようにエスケープする（0.1.0 は `foo`）。関数の名前も同じ（`#<FUNCTION |foo|>`）。
-   - reader のエラーを `(:ERROR :KIND ...)` と大文字で表示する（0.1.0 は `(:error ...)`）。
-   - `|NIL|` を NIL として読む。
-   - uninterned シンボルを `#:FOO` と表示する。パッケージ修飾を付けて表示する（`COMMON-LISP::ZZZ`）。
-   - NUL 文字を `#\Nul` と表示する（0.1.0 は名前を付けずに文字そのものを出す）。
-   - `defun`、`defmacro`、`handler-bind`、`handler-case` の 4 つを keyword（`(:defun ...)`）や uninterned シンボル（`(#:defun ...)`）で書くと、どれも `UNDEFINED-FUNCTION` になる（0.1.0 は名前だけを比べるので動く）。
-- chiba-s-siki 0.4.0 との違い:
-   - 印字: `print` はシンボルの名前を、`read` で読み直すと同じシンボルに戻る形で書く。`Sexp::Nil` は `NIL`（0.4.0 は `nil`）。小文字を含む名前などは `|foo|` と書く（0.4.0 は名前のまま）。`Sexp::Symbol("NIL")` も `NIL` と書く。
-   - 公開 API: `print_with`、`PrinterConfig`、`PrintCase` を足した。
-   - NIL の判定: 大文字・小文字の変換をした後の名前で決める。`|NIL|` が `Sexp::Nil` になる（0.4.0 は `Sexp::Symbol("NIL")`）。`tools()` では `nil` が `Sexp::Symbol("nil")` になる（0.4.0 は `Sexp::Nil`）。
-   - エラーの S式のキーワードの名前が大文字（`Sexp::Keyword("ERROR")` など。0.4.0 は小文字）。
-   - 表示: 空白文字を `#\ ` と印字する（0.4.0 は `#\Space`）。NUL 文字を `#\Nul` と印字する（0.4.0 は `#\Null`）。
-   - 読める名前: `#\Nul`、`#\Del` を読める（0.4.0 は `#\Del` がエラー。`#\Null` は 0.4.0 から読める）。
-   - エラーの S式: `:kind` があり、種類ごとに持つ項目が違う（0.4.0 はどのエラーも `:found` と `:expected` を持ち、検査の誤りは `:found nil :expected ()` で内容が無かった）。検査の誤りは `:reason` と `:text`（誤りの対象の文字列）で返す。
-   - 公開 API: `reader` モジュール（`parser`、`parser_with`、`forms_parser_with`）が非公開。`tools()` の説明を書き直した。
-   - 数: i64 に収まらない整数（10 進、`#x` など、`tools()` の `0x` など）は `:integer-too-large` のエラー（0.4.0 は 10 進と `0x` はシンボル、`#x` などは panic）。i64 の最小値を 10 進や `#x` で書いても読める。`tools()` で `0x-5` はシンボル（0.4.0 は -5）。`1e999` は `:float-too-large` のエラー（0.4.0 は無限大）。`1d2` などの `s`、`f`、`d`、`l` の指数の記号を倍精度として読める（0.4.0 はシンボル）。
+公開した後にリポジトリで変えたもので、利用者から見て違いがあるものを、次の公開の変更点の一覧としてここに書き、公開の前に各 crate の CHANGELOG.md に移す。2026-12-02 の時点では無い。
