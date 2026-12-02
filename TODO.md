@@ -46,10 +46,11 @@ push していないコミットは `git log --oneline origin/main..main` で確
    - 2026-12-02 の試し実装（docs/internal/core-public-api-review.md）から言えるのは、`Value` の読み取りと構築の関数が chiba-lisp-core に要ること（「chiba-lisp-core の公開 API の整備」）。`Sexp` を操作する関数を別に置くかどうかは、まだ決まらない。
 - **chiba-lisp-core の公開 API の整備**: 外から使える API として公開する方針（2026-12-02 に決定）。今の形はその API として成り立っていない。詳細は docs/internal/core-public-api-review.md。
    - `Value` から `Sexp` への変換で cons を扱う（「共有と循環の扱い」）。
-   - 読み取りの関数を `&Vm` で呼べる形で用意する（car、cdr、リストの展開、キーワードの名前、シンボルの名前、文字列の取り出し）。エラーは `Control` ではなく通常の `Result` で返す。今は `vm.heap` を直接使う必要がある。
+   - 読み取りの関数を `&Vm` で呼べる形で用意する（car、cdr、リストの展開、キーワードの名前、シンボルの名前、文字列の取り出し）。エラーは `Control` ではなく通常の `Result` で返す。今は `vm.heap` を直接使う必要がある。`eval::car`/`cdr`/`list_to_vec` は `&mut Vm` が要り、エラーをコンディションの通知で返すので、読み取りだけの処理では使えない。
+   - キーワードかどうかを判定する関数を用意する。`eval::symbol_named` はパッケージを見ないので、`:foo` と `foo` を区別できない。
    - 構築の関数を用意する（安全点を通る文字列の確保、キーワード、要素を根に積みながら集めてリストにする型）。
    - 公開の範囲を整理する。`Vm` のフィールドがすべて `pub` で、`Heap` の割り当て（`alloc_cons` など）は安全点を通らないのに外から呼べる。
-   - `Value` に `PartialEq`（`eq` の意味）を持たせるかを決める。
+   - `Value` に `PartialEq`（`eq` の意味）を持たせるかを決める。今は無いので、`Value` を持つ構造体に `#[derive(PartialEq)]` を付けられない。
    - 外から使う入口（`boot::make_vm`。`Vm::new` はパッケージを作らない）の名前と説明。使う側の crate で `gc-stress` フィーチャを有効にして根の規約の誤りを検出する方法の説明。
    - マクロや評価を取り入れるのに、chiba-lisp-core だけで足りるかを確かめる。`defmacro` と特殊形式の実装は chiba-lisp にあり、それらを配線した `Vm` は chiba-lisp の `runtime::boot()` が作る。公開する API の範囲（chiba-lisp の `runtime` を含めるか）は、これを確かめてから決める。
    - 整備が済んだら、crate の Cargo.toml の `description`・版の方針のコメント、README、説明書の第 15 章の「内部用」の記述を直す。
