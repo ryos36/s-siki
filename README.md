@@ -3,12 +3,12 @@
 Rust で作る Common Lisp 風の small lisp。cargo workspace で 3 つの crate に分かれている。
 
 - **`chiba-s-siki`** … S式を読み書きするライブラリ（構文だけを扱い、意味づけはしない）
-- **`chiba-lisp-core`** … 評価器のランタイム中核（値・ヒープ・GC・シンボル・環境と、S式との相互変換）。`chiba-lisp` の内部実装であり、単体で使うことは想定していない
+- **`chiba-lisp-core`** … Lisp 評価器の土台（値・ヒープ・GC・シンボル・環境と、S式から値への変換）。特殊形式と組み込み関数は持たず、使う側が登録する。公開 API は整備中
 - **`chiba-lisp`** … 上の2つを組み合わせた lisp 本体。実行ファイル名は **`cbcl`**
 
 ```
 chiba-lisp (bin: cbcl)
-  ├─ chiba-lisp-core   評価器ランタイム中核（内部用）
+  ├─ chiba-lisp-core   評価器の土台（公開 API は整備中）
   │    └─ chiba-s-siki  S式と評価器の値の相互変換に使う
   └─ chiba-s-siki       S式リーダ / プリンタ
 ```
@@ -46,7 +46,7 @@ cargo run -p chiba-lisp -- ファイルパス
 | crate | crates.io | 内容 |
 |---|---|---|
 | [`chiba-s-siki`](chiba-s-siki/) | https://crates.io/crates/chiba-s-siki | S式のリーダ・プリンタ |
-| [`chiba-lisp-core`](chiba-lisp-core/) | https://crates.io/crates/chiba-lisp-core | 評価器ランタイム中核（内部用） |
+| [`chiba-lisp-core`](chiba-lisp-core/) | https://crates.io/crates/chiba-lisp-core | 評価器の土台（公開 API は整備中） |
 | [`chiba-lisp`](chiba-lisp/) | https://crates.io/crates/chiba-lisp | lisp 本体（`cbcl`） |
 
 ## ライセンス

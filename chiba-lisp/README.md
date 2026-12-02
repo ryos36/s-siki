@@ -68,7 +68,7 @@ Rust から `repl`/`run_file` を組み込む方法は
 ## 関連 crate
 
 - [`chiba-s-siki`](https://crates.io/crates/chiba-s-siki) — S式のリーダ・プリンタ
-- [`chiba-lisp-core`](https://crates.io/crates/chiba-lisp-core) — 評価器ランタイム中核（内部用、単体での利用は想定していない）
+- [`chiba-lisp-core`](https://crates.io/crates/chiba-lisp-core) — 評価器の土台。chiba-lisp はこの上に作られている（公開 API は整備中）
 
 ## ライセンス
 

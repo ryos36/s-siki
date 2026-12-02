@@ -15,10 +15,10 @@ cargo workspace（ルートに virtual manifest の `Cargo.toml`）。`lexpr-vie
   - `src/config.rs` … `ReaderConfig`/`ReadtableCase` と `PrinterConfig`/`PrintCase`（既定は ANSI 準拠。`tools()` は `ansi()` と 3 点（大文字・小文字、C 風基数、ベクタ・文字・逆引用符）だけが違う設定で、恒久的に残す。0.2.0 との違いは `tools()` の rustdoc に書いてある）
   - `src/printer.rs` … Sexp を文字列に変換（Common Lisp 風）
   - `src/lib.rs` … 公開 API `read`/`read_with`/`read_all`/`print`/`print_with` ＋ エラーの S式化
-- `chiba-lisp-core/` … 評価器のランタイム中核（lib crate, import 名 `chiba_lisp_core`）。言語仕様（特殊形式・組み込み関数）は持たない。外から使える API として公開する方針（2026-12-02 に決定。整備は TODO.md の「chiba-lisp-core の公開 API の整備」。crate の Cargo.toml・README と説明書の第 15 章は、まだ「内部用」と書いている）
+- `chiba-lisp-core/` … 評価器のランタイム中核（lib crate, import 名 `chiba_lisp_core`）。言語仕様（特殊形式・組み込み関数）は持たない。外から使える API として公開する方針（2026-12-02 に決定。整備は TODO.md の「chiba-lisp-core の公開 API の整備」）
   - `src/value.rs` `src/cons.rs` `src/object.rs` `src/symbol.rs` `src/package.rs` `src/env.rs` `src/function.rs` `src/values.rs` `src/control.rs` … 値・ヒープ・シンボル・パッケージ・環境・関数・多値・非局所脱出の型
   - `src/sexp.rs` … chiba-s-siki の `Sexp` と `Value` の相互変換（`Value` から `Sexp` は今はアトムだけ）。chiba-lisp-core は chiba-s-siki に依存する
-  - `src/gc/` … GC。値は arena（添字参照）に置き、根はシャドースタック（`RootStack`）で明示管理。安全点は Alloc と EvalStep の2種類のみ。mark-sweep（cons・object・env の3アリーナ）。`gc-stress` フィーチャで全安全点に全 GC + 検証を強制できる
+  - `src/gc/` … GC。値は arena（添字参照）に置き、GC ルートはシャドースタック（`RootStack`）に明示的に登録する。安全点は Alloc と EvalStep の2種類のみ。mark-sweep（cons・object・env の3アリーナ）。`gc-stress` フィーチャで全安全点に全 GC + 検証を強制できる
   - `src/eval.rs` … eval/apply の骨格。`vm.specials`（`SpecialTable`）を通じて chiba-lisp が特殊形式を注入する
   - `src/boot.rs` … `COMMON-LISP`/`KEYWORD`/`COMMON-LISP-USER` の3パッケージと `NIL`/`T`/25個の特殊形式シンボルを揃えた `Vm` を作る
 - `chiba-lisp/` … lisp 本体（lib + bin、実行ファイル名 `cbcl`）。特殊形式の実装・組み込み関数・S式との橋渡しを持つ

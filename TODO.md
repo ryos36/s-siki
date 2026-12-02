@@ -57,7 +57,7 @@ push していないコミットは `git log --oneline origin/main..main` で確
      1. スコープの外で持つことを許す: スコープと独立して値を GC ルートに登録し、後で解除するハンドルを用意する（V8 の `Global`、JNI の `NewGlobalRef`、Lua の `luaL_ref` に当たるもの）。
      2. スコープの外で持つことを許さない: `Value` に寿命を付けてコンパイラに止めさせ、長く持つデータは `Sexp` に変換して持つ。
      - 詳細は docs/internal/core-public-api-review.md の「Rust の構造体に `Value` を持ち続ける手段」。
-   - 整備が済んだら、crate の Cargo.toml の `description`・版の方針のコメント、README、説明書の第 15 章の「内部用」の記述を直す。
+   - 整備が済んだら、crate の Cargo.toml の `description`・版の方針のコメント、README、説明書の第 15 章の「公開 API は整備中」の記述を直す。
 - **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
 - **Lisp から大文字・小文字の設定を変える仕組み**: `*print-case*` と `readtable-case` を Lisp から変えられるようにする。今は chiba-s-siki の設定（`ReaderConfig`、`PrinterConfig`）でだけ選べ、cbcl は既定（`:upcase`）に固定している。special 変数と setf に当たるものが要る。入れるときは `chiba-lisp/src/printer.rs` のテストの前提（コメント）を見直す。
 - **reader の大文字・小文字の変換と空の名前（SBCL との違い）**: (1) 大文字が 1 文字に決まらない文字（`ß` など）を大文字の 1 文字目に変換している（`ß` が `S` になる。SBCL 2.4.7 は変換しない）。(2) 名前が空のキーワード `:||` を読めない（`:` と同じ `:empty-keyword` の誤りになる。SBCL 2.4.7 は読める）。printer は `:||` と書くので、往復しない。詳しくは docs/internal/adr/0003-symbol-case-and-escape.md。
@@ -69,7 +69,7 @@ push していないコミットは `git log --oneline origin/main..main` で確
 
 1. **次の公開（版を上げる）**: 下の「版の計画」の 0.5.0 に入れるものは揃っている。
    - chiba-s-siki: 0.5.0。0.4.0 にしたときと同じ基準（出力が変わる変更を含むなら 2 番目の数字を上げる。`d6e9052`）を当てる。変更点は「懸念・注意」の「公開済みの版との違い」。
-   - chiba-lisp-core: 0.0.2。API が変わった（`sexp` モジュール、`SpecialTable` のシンボルでの登録など）。位置づけは、外から使える API として公開する方針に変わった（2026-12-02）。ただし 0.0.2 は、Cargo.toml・README・説明書の第 15 章の「内部用」の記述のまま公開する。技術の「chiba-lisp-core の公開 API の整備」は 0.0.2 に入れず、後の版で行う（2026-12-02 に決定）。
+   - chiba-lisp-core: 0.0.2。API が変わった（`sexp` モジュール、`SpecialTable` のシンボルでの登録など）。位置づけは、外から使える API として公開する方針に変わった（2026-12-02）。0.0.2 は、位置づけの文言（Cargo.toml の `description`、README、説明書の第 15 章）を方針に合わせて「公開 API は整備中」と直して公開する。技術の「chiba-lisp-core の公開 API の整備」そのものは 0.0.2 に入れず、後の版で行う（2026-12-02 に決定）。
    - chiba-lisp: 0.2.0。出力と評価の挙動が変わった（「公開済みの版との違い」）。
    - 3 crate 共通: ソースのコメントと CLAUDE.md で、`#\` の構文の根拠の CLHS の節番号を 2.4.8.5 から 2.4.8.1 に直した（2.4.8.5 は `#:` の節）。公開済みの版には誤った番号が残っている。挙動には関係しない。
    - 依存の追従: chiba-lisp-core → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-s-siki を `"0.4"` から `"0.5"` に、chiba-lisp → chiba-lisp-core を `"=0.0.1"` から `"=0.0.2"` に。
