@@ -42,7 +42,8 @@ push していないコミットは `git log --oneline origin/main..main` で確
    - `handler-bind` の、ハンドラ実行中は自分自身より内側のハンドラを無効にする取り決め。今は、同じ型のコンディションをハンドラの中で signal し直すと、自分自身に再度一致しうる
    - ネストした逆引用符（`` ``x ``）。内側の `,`/`,@` がどちらの逆引用符に属するかを深さで区別する必要がある（今はエラー）
 - **`Sexp` を操作する関数の置き場所**: `car`/`mapcar`/`getf` などを `Sexp` に対して使う関数が、3 crate のどれにも無い。`Sexp` を扱う外部の利用者は各自で実装することになる。
-   - 2026-12-02 の試し実装（docs/internal/core-public-api-review.md）で、評価をしないアプリでは、`Value` に移しても得るものが無く、`Vm` と根の管理の手間だけが増えた。候補の分け方: `Sexp` を操作する関数は chiba-s-siki に、`Value` の読み取りと構築の関数は chiba-lisp-core に（「chiba-lisp-core の公開 API の整備」）。
+   - S 式にする目的は、あとでマクロや評価を取り入れられる広がりにある。アプリが今マクロや評価を使っているかどうかで、置き場所や `Value` で持つかどうかを決めない。
+   - 2026-12-02 の試し実装（docs/internal/core-public-api-review.md）から言えるのは、`Value` の読み取りと構築の関数が chiba-lisp-core に要ること（「chiba-lisp-core の公開 API の整備」）。`Sexp` を操作する関数を別に置くかどうかは、まだ決まらない。
 - **chiba-lisp-core の公開 API の整備**: 外から使える API として公開する方針（2026-12-02 に決定）。今の形はその API として成り立っていない。詳細は docs/internal/core-public-api-review.md。
    - `Value` から `Sexp` への変換で cons を扱う（「共有と循環の扱い」）。
    - 読み取りの関数を `&Vm` で呼べる形で用意する（car、cdr、リストの展開、キーワードの名前、シンボルの名前、文字列の取り出し）。エラーは `Control` ではなく通常の `Result` で返す。今は `vm.heap` を直接使う必要がある。
@@ -50,6 +51,7 @@ push していないコミットは `git log --oneline origin/main..main` で確
    - 公開の範囲を整理する。`Vm` のフィールドがすべて `pub` で、`Heap` の割り当て（`alloc_cons` など）は安全点を通らないのに外から呼べる。
    - `Value` に `PartialEq`（`eq` の意味）を持たせるかを決める。
    - 外から使う入口（`boot::make_vm`。`Vm::new` はパッケージを作らない）の名前と説明。使う側の crate で `gc-stress` フィーチャを有効にして根の規約の誤りを検出する方法の説明。
+   - マクロや評価を取り入れるのに、chiba-lisp-core だけで足りるかを確かめる。`defmacro` と特殊形式の実装は chiba-lisp にあり、それらを配線した `Vm` は chiba-lisp の `runtime::boot()` が作る。公開する API の範囲（chiba-lisp の `runtime` を含めるか）は、これを確かめてから決める。
    - 整備が済んだら、crate の Cargo.toml の `description`・版の方針のコメント、README、説明書の第 15 章の「内部用」の記述を直す。
 - **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
 - **Lisp から大文字・小文字の設定を変える仕組み**: `*print-case*` と `readtable-case` を Lisp から変えられるようにする。今は chiba-s-siki の設定（`ReaderConfig`、`PrinterConfig`）でだけ選べ、cbcl は既定（`:upcase`）に固定している。special 変数と setf に当たるものが要る。入れるときは `chiba-lisp/src/printer.rs` のテストの前提（コメント）を見直す。
