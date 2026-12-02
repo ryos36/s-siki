@@ -44,7 +44,7 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
 name = "chiba-lisp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chiba-lisp-core",
  "chiba-s-siki",
@@ -52,14 +52,14 @@ dependencies = [
 
 [[package]]
 name = "chiba-lisp-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "chiba-s-siki",
 ]
 
 [[package]]
 name = "chiba-s-siki"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chumsky",
 ]

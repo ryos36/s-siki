@@ -1,6 +1,6 @@
 [package]
 name = "chiba-lisp"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 description = "Common Lisp風の小さなlisp処理系（実行ファイル名 cbcl）。学習・実験用"
@@ -16,5 +16,5 @@ name = "cbcl"
 path = "src/main.rs"
 
 [dependencies]
-chiba-s-siki = { path = "../chiba-s-siki", version = "0.4" }
-chiba-lisp-core = { path = "../chiba-lisp-core", version = "=0.0.1" }
+chiba-s-siki = { path = "../chiba-s-siki", version = "0.5" }
+chiba-lisp-core = { path = "../chiba-lisp-core", version = "=0.0.2" }
