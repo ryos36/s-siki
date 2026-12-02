@@ -53,6 +53,10 @@ push していないコミットは `git log --oneline origin/main..main` で確
    - `Value` に `PartialEq`（`eq` の意味）を持たせるかを決める。今は無いので、`Value` を持つ構造体に `#[derive(PartialEq)]` を付けられない。
    - 外から使う入口（`boot::make_vm`。`Vm::new` はパッケージを作らない）の名前と説明。使う側の crate で `gc-stress` フィーチャを有効にしてGC ルートの登録の誤りを検出する方法の説明。
    - マクロや評価を取り入れるのに、chiba-lisp-core だけで足りるかを確かめる。`defmacro` と特殊形式の実装は chiba-lisp にあり、それらを配線した `Vm` は chiba-lisp の `runtime::boot()` が作る。公開する API の範囲（chiba-lisp の `runtime` を含めるか）は、これを確かめてから決める。
+   - （優先度は低い）`Value` をスコープの外で持つことへの対策。`Value` は `Copy` で寿命の制約が無いので、`RootGuard` のスコープの外へ持ち出してもコンパイラは止めない。GC が解放した場所は次の割り当てで使い回されるので、持ち出した `Value` は別の値を指したまま、エラーにならずに読めてしまう。対策は次の 2 つで、どちらにするかを決めてから行う。
+     1. スコープの外で持つことを許す: スコープと独立して値を GC ルートに登録し、後で解除するハンドルを用意する（V8 の `Global`、JNI の `NewGlobalRef`、Lua の `luaL_ref` に当たるもの）。
+     2. スコープの外で持つことを許さない: `Value` に寿命を付けてコンパイラに止めさせ、長く持つデータは `Sexp` に変換して持つ。
+     - 詳細は docs/internal/core-public-api-review.md の「Rust の構造体に `Value` を持ち続ける手段」。
    - 整備が済んだら、crate の Cargo.toml の `description`・版の方針のコメント、README、説明書の第 15 章の「内部用」の記述を直す。
 - **GC**: symbol アリーナの sweep（今は intern 済みなら常時生存）。
 - **Lisp から大文字・小文字の設定を変える仕組み**: `*print-case*` と `readtable-case` を Lisp から変えられるようにする。今は chiba-s-siki の設定（`ReaderConfig`、`PrinterConfig`）でだけ選べ、cbcl は既定（`:upcase`）に固定している。special 変数と setf に当たるものが要る。入れるときは `chiba-lisp/src/printer.rs` のテストの前提（コメント）を見直す。
